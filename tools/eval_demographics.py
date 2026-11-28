@@ -170,6 +170,16 @@ def deepface_predictor(with_origin):
     return predict
 
 
+def model_note():
+    """Ghi dung mo hinh da chay that su (truoc day luon ghi DeepFace, ke ca khi InsightFace da duoc dung)."""
+    import age_gender_estimator as age
+    if age.DEMOGRAPHICS_BACKEND == "insightface" and age._INSIGHTFACE_SESSION is not None:
+        return "InsightFace buffalo_s genderage (ONNX) trên khuôn mặt do DeepFace tìm, qua age_gender_estimator.py"
+    if age.DEMOGRAPHICS_BACKEND == "insightface":
+        return f"DeepFace (dự phòng: không nạp được InsightFace – {age._INSIGHTFACE_ERROR})"
+    return "DeepFace (SMARTCAU_DEMOGRAPHICS_BACKEND=deepface), qua age_gender_estimator.py"
+
+
 def write_report(base, dataset, result, model_note):
     o, v, g = result["overall"], result["verdict"], result["by_group"]
 
@@ -240,7 +250,7 @@ def main(argv=None):
             print(f"  {i}/{len(rows)} ảnh")
     result = evaluate(records)
     out = args.out or os.path.join(os.path.abspath(args.images), f"ketqua_nhan_dien_{args.dataset}")
-    print("\n" + write_report(out, args.dataset, result, "DeepFace + age_gender_estimator.py của dự án"))
+    print("\n" + write_report(out, args.dataset, result, model_note()))
     print(f"\nĐã lưu {out}.md và {out}.csv")
     if args.save_calibration:
         cal = fit_age_calibration(records)
