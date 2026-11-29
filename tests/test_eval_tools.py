@@ -2,8 +2,15 @@
 tests/test_eval_tools.py  —  Kiem thu phan TINH TOAN cua 2 script nghiem thu (khong can YOLO / DeepFace)
 """
 
+import csv
 import os
 import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import cv2
+import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
@@ -20,6 +27,50 @@ def test_error_pct_and_verdict():
     assert s["in"]["total_error_pct"] == round(abs(86 - 80) / 80 * 100, 1)
     assert s["in"]["mean_error_pct"] == round((10 + 12 + 20) / 3, 1)
     assert s["verdict"]["mvp_pass"] and not s["verdict"]["acceptance_pass"] and s["verdict"]["n_videos"] == 3
+
+
+@pytest.mark.parametrize("options,model_name,width,imgsz,conf,tracker_name", [
+    ([], "yolov8n-pose.pt", 1280, 640, 0.35, "smartcau_botsort.yaml"),
+    (["--no-demographics", "--max-width", "1920", "--imgsz", "608", "--conf", "0.5",
+      "--tracker", "bytetrack.yaml"], "yolov8n.pt", 1920, 608, 0.5, "bytetrack.yaml"),
+])
+def test_eval_crossings_uses_camera_settings_and_exports_events(tmp_path, monkeypatch, options, model_name,
+                                                               width, imgsz, conf, tracker_name):
+    class Boxes(list):
+        id = [42]
+
+    def result(bottom):
+        box = SimpleNamespace(xyxy=np.array([[0, 0, 20, bottom]]))
+        return [SimpleNamespace(boxes=Boxes([box]))]
+
+    frame = np.zeros((90, 1920, 3), dtype=np.uint8)
+    capture = Mock()
+    capture.isOpened.return_value = True
+    capture.get.return_value = 20.0
+    capture.read.side_effect = [(True, frame), (True, frame), (False, None)]
+    monkeypatch.setattr(cv2, "VideoCapture", Mock(return_value=capture))
+    model = Mock()
+    model.track.side_effect = [result(20), result(50)]
+    create_model = Mock(return_value=model)
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=create_model))
+    truth = tmp_path / "truth.csv"
+    truth.write_text("video,true_in,true_out,line\nclip.mp4,1,0,\n", encoding="utf-8")
+
+    assert ec.main(["--truth", str(truth), *options]) == 0
+    create_model.assert_called_once_with(model_name)
+    assert model.track.call_count == 2
+    for call in model.track.call_args_list:
+        assert call.args[0].shape[1] == width
+        assert call.kwargs["classes"] == [0] and call.kwargs["persist"] is True
+        assert call.kwargs["conf"] == conf and call.kwargs["imgsz"] == imgsz
+        assert os.path.basename(call.kwargs["tracker"]) == tracker_name
+    capture.release.assert_called_once()
+    with (tmp_path / "truth_ketqua_events.csv").open(encoding="utf-8-sig", newline="") as fp:
+        assert list(csv.DictReader(fp)) == [
+            {"video": "clip.mp4", "frame": "1", "second": "0.050", "direction": "in", "track_id": "42"},
+        ]
+    report = (tmp_path / "truth_ketqua.md").read_text(encoding="utf-8")
+    assert tracker_name in report and "truth_ketqua_events.csv" in report
 
 
 def test_age_bucket():

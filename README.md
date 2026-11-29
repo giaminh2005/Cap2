@@ -134,7 +134,7 @@ python -m pytest tests -q
 | Đếm lượt qua vạch · NFR-02, O2 | Sai số ≤ 15% ở MVP, ≤ 10% khi nghiệm thu, trên ít nhất 3 video có mật độ khác nhau | [eval_counting.py](tools/eval_counting.py) |
 | Ước lượng cơ cấu khách · FR-09, NFR-08 | Giới tính ≥ 85%, đúng nhóm tuổi ≥ 55%, lệch tối đa một nhóm tuổi ≥ 85%, chênh lệch giữa các nhóm ≤ 5 điểm phần trăm | [eval_demographics.py](tools/eval_demographics.py) |
 
-Lần đo sơ bộ ngày 15/11/2026 dùng `yolov8n.pt` trên **1 video**. Đếm tay được 6 lượt vào và 3 lượt ra, công cụ đếm được 5 lượt vào và 4 lượt ra, tương ứng sai số **16,7%** và **33,3%**. Lần đo này chưa đạt ngưỡng MVP. Camera khi bật nhận diện mặc định dùng `yolov8n-pose.pt` và cấu hình BoT-SORT riêng.
+Script đo dùng chung với camera cấu hình YOLO mặc định `yolov8n-pose.pt`, `conf=0.35`, `imgsz=640`, khung tối đa rộng `1280` pixel và `smartcau_botsort.yaml`. Nếu lệnh camera có `--no-demographics`, dùng cùng cờ để chọn `yolov8n.pt`. Nếu camera có tham số tùy chỉnh, truyền cùng giá trị cho `--model`, `--conf`, `--imgsz`, `--max-width` và `--tracker`. [Kết quả đo ba video](sample_data/eval_counting_ketqua.md)
 
 Để đo lại, tạo CSV đếm tay với các cột `video,true_in,true_out,line`. Đường dẫn video tương đối tính từ thư mục chứa CSV, đường dẫn tệp vạch tương đối tính từ thư mục gốc dự án. Để trống `line` để dùng vạch mặc định.
 
@@ -143,7 +143,7 @@ python tools/eval_counting.py --truth video_thu/dem_tay.csv
 python tools/eval_demographics.py --dataset fairface --images D:/fairface --labels D:/fairface/fairface_label_val.csv --limit 2000
 ```
 
-Dùng `--presence` với CSV `video,second,true_count` để đo số người trong khung hình tại từng thời điểm. Hai công cụ xuất báo cáo `.md` và `.csv`. [Quy trình đo và cấu hình AI](docs/AI_CAI_THIEN.md)
+Dùng `--presence` với CSV `video,second,true_count` để đo số người trong khung hình tại từng thời điểm. Hai công cụ xuất báo cáo `.md` và `.csv`. Khi đo lượt qua vạch, `eval_counting.py` còn xuất `_events.csv`. Cột `second` cho biết lúc nào cần tua đến trong clip, `direction` là hướng vào hoặc ra, còn `track_id` giúp đối chiếu người được theo dõi trong clip đó. [Quy trình đo và cấu hình AI](docs/AI_CAI_THIEN.md)
 
 ## Cấu trúc mã nguồn
 

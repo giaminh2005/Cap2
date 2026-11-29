@@ -71,6 +71,7 @@ from crowd_counter import AlertLevelTracker, CameraThresholds
 from group_detector import GroupDetector
 from line_crossing import FacadeCounter, LineCrossingCounter, foot_point
 from buzzer import trigger_buzzer_signal
+from person_tracking import add_tracking_arguments, model_for_camera, prepare_frame, track_people, tracked_boxes
 from visitor_profiler import VisitorProfiler, extract_keypoints
 
 API_BASE = os.environ.get("SMARTCAU_API", "http://127.0.0.1:8000")   # doi bang --api khi may chu la may khac
@@ -361,15 +362,7 @@ def parse_args(argv=None):
     ap.add_argument("--no-origin", action="store_true", help="Bỏ ước lượng trong/ngoài nước")
     ap.add_argument("--no-alerts", action="store_true", help="Camera này không gửi mức cảnh báo")
     ap.add_argument("--group-size", type=int, default=10)
-    ap.add_argument("--model", default=None)
-    ap.add_argument("--imgsz", type=int, default=640,
-                    help="Kich thuoc anh dua vao YOLO. 960 hoac 1280 dem tot hon nguoi o xa / dong (cham hon)")
-    ap.add_argument("--max-width", type=int, default=1280,
-                    help="Thu nho khung hinh rong hon muc nay truoc khi xu ly (1080p -> 1280). 0 = giu nguyen")
-    ap.add_argument("--conf", type=float, default=0.35, help="Nguong tin cay phat hien nguoi")
-    ap.add_argument("--tracker", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                      "trackers", "smartcau_botsort.yaml"),
-                    help="Tep cau hinh bo theo doi (botsort.yaml / bytetrack.yaml / tep rieng)")
+    add_tracking_arguments(ap)
     ap.add_argument("--face-detector", default=os.environ.get("SMARTCAU_FACE_DETECTOR", "yunet"),
                     choices=("yunet", "retinaface", "mtcnn", "opencv", "ssd", "mediapipe"),
                     help="Bo tim khuon mat cua DeepFace. retinaface chinh xac nhat nhung cham nhat")
@@ -379,8 +372,7 @@ def parse_args(argv=None):
                     help="Tat cong chat luong mat (mac dinh chi phan tich khi mat du to, nhin thang, khong nhoe)")
     args = ap.parse_args(argv)
     args.demographics = not args.no_demographics
-    if args.model is None:
-        args.model = "yolov8n-pose.pt" if args.demographics else "yolov8n.pt"
+    args.model = model_for_camera(args.model, args.demographics)
     args.source = resolve_source(args.source)
     try:
         w, h = (int(v) for v in args.cam_res.lower().split("x"))
@@ -511,25 +503,19 @@ def main():
         frames += 1
         if now - fps_t0 >= 2.0:
             fps, frames, fps_t0 = frames / (now - fps_t0), 0, now
-        if args.max_width and frame.shape[1] > args.max_width:
-            scale = args.max_width / frame.shape[1]
-            frame = cv2.resize(frame, (args.max_width, int(frame.shape[0] * scale)), interpolation=cv2.INTER_AREA)
+        frame = prepare_frame(frame, args.max_width)
         fh, fw = frame.shape[:2]
 
         t_ai = time.time()
-        results = model.track(frame, persist=True, classes=[0], conf=args.conf, imgsz=args.imgsz,
-                              tracker=args.tracker, verbose=False)[0]
+        results = track_people(model, frame, conf=args.conf, imgsz=args.imgsz, tracker=args.tracker)
         ai_ms = 0.9 * ai_ms + 0.1 * (time.time() - t_ai) * 1000
         out = frame.copy()
         draw_line_overlay(out, layer, line)
 
         people = []
-        if results.boxes is not None and results.boxes.id is not None:
-            for i, (box, tid) in enumerate(zip(results.boxes, results.boxes.id)):
-                x1, y1, x2, y2 = box.xyxy[0].tolist()
-                b = (int(x1), int(y1), int(x2 - x1), int(y2 - y1))
-                kp_xy, kp_conf = extract_keypoints(results, i)
-                people.append((int(tid), b, kp_xy, kp_conf))
+        for i, (tid, b) in enumerate(tracked_boxes(results)):
+            kp_xy, kp_conf = extract_keypoints(results, i)
+            people.append((tid, b, kp_xy, kp_conf))
 
         group_input = []
         for tid, b, kp_xy, kp_conf in people:

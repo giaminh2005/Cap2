@@ -67,7 +67,7 @@ Khuyến nghị cho học kỳ: làm **A1 + cổng chất lượng + hiệu ch�
 
 1. Quay **≥ 3 video** tại hai chân cầu: vắng, trung bình, đông (mỗi video 3–5 phút).
 2. Hai người **đếm tay độc lập** lượt vào/ra mỗi video, lấy trung bình. Ghi vào `dem_tay.csv`.
-3. Chạy `python tools/eval_counting.py --truth dem_tay.csv` với từng cấu hình (mặc định, `--imgsz 960`, model `s`), chọn cấu hình tốt nhất trong giới hạn tốc độ.
+3. Chạy `python tools/eval_counting.py --truth dem_tay.csv` để đo theo cấu hình mặc định của camera. Nếu camera chạy `--no-demographics` hoặc có tham số tùy chỉnh, dùng cùng các cờ `--no-demographics`, `--model`, `--conf`, `--imgsz`, `--max-width` và `--tracker` tương ứng. Dùng tệp `_events.csv` để tua tới từng lượt vào hoặc ra mà AI ghi nhận. Khi thử cấu hình khác, đặt `--out` riêng để giữ các kết quả so sánh.
 4. Tải FairFace (tập val) và UTKFace, chạy `tools/eval_demographics.py` (trước và sau hiệu chỉnh tuổi), dán bảng `.md` vào báo cáo.
 5. Ghi lại cấu hình đã chọn (model, imgsz, face-detector, vị trí vạch) để vận hành thử dùng đúng cấu hình đó.
 
