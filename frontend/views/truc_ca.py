@@ -25,7 +25,7 @@ def _act(path, payload=None, done=""):
         api_post(path, payload)
         if done:
             flash(done)
-        st.rerun(scope="fragment")
+        st.rerun()
     except ApiError as e:
         st.error(str(e))
 
@@ -117,7 +117,7 @@ def open_incidents():
                     if st.button("Đóng sự cố", key=f"close{i['id']}", width="stretch",
                                  help="Kết thúc sự cố. Dùng khi camera mất tín hiệu và đã xử lý xong bằng tay"):
                         st.session_state[ck] = True
-                        st.rerun(scope="fragment")
+                        st.rerun()
                 else:
                     st.markdown(f'<div class="sc-confirm">Đóng sự cố #{i["id"]}? Sự cố sẽ <b>kết thúc ngay</b>'
                                 f'{"" if i["acknowledged"] else ", kể cả khi chưa ai xác nhận"}.</div>',
@@ -128,7 +128,7 @@ def open_incidents():
                         _act(f"/incidents/{i['id']}/close", done=f"Đã đóng sự cố #{i['id']}")
                     if n.button("Hủy", key=f"closeno{i['id']}", width="stretch"):
                         st.session_state.pop(ck, None)
-                        st.rerun(scope="fragment")
+                        st.rerun()
 
     recent = [i for i in (safe_get("/incidents", {"status": "closed", "limit": 3}) or [])
               if i["closed_at"] and _age(i["closed_at"]) <= RECENT_CLOSED_SEC]
