@@ -29,21 +29,49 @@ body.lvl-red #vignette { animation: redPulse 2.4s ease-in-out infinite; }
 #clock { font-variant-numeric:tabular-nums; letter-spacing:.12em; font-size:2.2vh; }
 
 /* ---------- bien bao ---------- */
+/* Thu tu nhin: Xanh -> chip, so nguoi, loi moi (mascot la diem nhan).
+ * Vang/Do -> CAU HUONG DAN lon nhat o tren cung, ngay duoi la so nguoi va thoi gian cho. */
 #sign { position:fixed; right:3vw; top:11vh; width:min(36vw, 640px); padding:3.4vh 2.4vw 3vh; text-align:center;
-        background:rgba(14,11,9,.62); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
-        border:1px solid rgba(255,255,255,.12); border-top:4px solid var(--lvl); transition:border-color .3s; }
-#level-chip-big { display:inline-block; padding:.6vh 1.2vw; font-size:1.7vh; font-weight:700; letter-spacing:.25em;
-                  color:#111; background:var(--lvl); transition:background .3s; }
+        display:flex; flex-direction:column; align-items:center;
+        background:rgba(12,9,7,.74); backdrop-filter:blur(12px) saturate(1.1); -webkit-backdrop-filter:blur(12px) saturate(1.1);
+        border:1px solid rgba(255,255,255,.14); border-top:5px solid var(--lvl);
+        box-shadow:0 20px 60px rgba(0,0,0,.45); transition:border-color .5s, background .5s, width .5s ease, top .5s ease; }
+body.lvl-yellow #sign, body.lvl-red #sign { width:min(42vw, 760px); top:9vh; background:rgba(10,7,6,.84); }
+#sign.enter { animation: signIn .7s cubic-bezier(.2,.8,.25,1); }
+@keyframes signIn { 0% { transform:scale(.94); opacity:.4; } 60% { transform:scale(1.015); opacity:1; } 100% { transform:none; } }
+#level-chip-big { display:inline-block; padding:.6vh 1.2vw; font-size:1.8vh; font-weight:700; letter-spacing:.25em;
+                  color:#111; background:var(--lvl); transition:background .4s; }
+
+#headline { margin-top:2.2vh; width:100%; }
+#headVi { font-size:7.4vh; font-weight:800; line-height:1.02; letter-spacing:.01em; color:#fff;
+          text-shadow:0 2px 0 rgba(0,0,0,.35), 0 0 34px color-mix(in srgb, var(--lvl) 55%, transparent); }
+#headEn { font-size:2.6vh; font-weight:600; letter-spacing:.2em; margin-top:.8vh; color:var(--lvl); }
+body.lvl-red #headline { background:var(--red); margin:2.2vh -2.4vw 0; width:calc(100% + 4.8vw); padding:2vh 1.4vw 1.8vh; }
+body.lvl-red #headVi { text-shadow:0 3px 0 rgba(0,0,0,.25); }
+body.lvl-red #headEn { color:#FFF1EC; }
+#sign.enter #headline { animation: headIn .6s .1s cubic-bezier(.2,.8,.25,1) both; }
+@keyframes headIn { from { transform:translateY(-10px); opacity:0; } }
+
 #count { margin-top:2.2vh; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; color:var(--lvl);
-         text-shadow:0 0 30px color-mix(in srgb, var(--lvl) 45%, transparent); transition:color .3s; }
-#countNum { font-size:13vh; } #countCap { font-size:4.4vh; opacity:.8; margin-left:.4vw; }
-.count-label { font-size:1.35vh; letter-spacing:.32em; opacity:.75; margin-top:1vh; }
+         text-shadow:0 0 30px color-mix(in srgb, var(--lvl) 45%, transparent); transition:color .4s; }
+#countNum { font-size:13vh; display:inline-block; } #countCap { font-size:4.4vh; opacity:.85; margin-left:.4vw; }
+body.lvl-yellow #countNum, body.lvl-red #countNum { font-size:10vh; }
+#countNum.bump { animation: bump .55s ease-out; }
+@keyframes bump { 35% { transform:translateY(-.8vh) scale(1.06); } }
+.count-label { font-size:1.4vh; letter-spacing:.32em; opacity:.8; margin-top:1vh; }
+#wait { margin-top:2vh; padding:1.2vh 1.4vw; border:1px solid color-mix(in srgb, var(--lvl) 60%, transparent);
+        background:rgba(0,0,0,.35); }
+#waitVi { font-size:3vh; font-weight:700; color:#fff; letter-spacing:.02em; }
+#waitEn { font-size:1.9vh; opacity:.85; letter-spacing:.1em; margin-top:.4vh; }
 .rule { width:60px; height:1px; background:var(--lvl); opacity:.6; margin:2.4vh auto; }
-#msgVi { font-size:3.1vh; font-weight:700; letter-spacing:.03em; line-height:1.25; }
-#msgEn { font-size:2.2vh; opacity:.85; margin-top:1vh; letter-spacing:.06em; }
-#wait { font-size:1.9vh; margin-top:2vh; color:var(--lvl); font-weight:600; letter-spacing:.08em; min-height:2vh; }
+#msgVi { font-size:3.1vh; font-weight:700; letter-spacing:.03em; line-height:1.25; text-shadow:0 1px 8px rgba(0,0,0,.5); }
+#msgEn { font-size:2.2vh; opacity:.88; margin-top:1vh; letter-spacing:.06em; }
+body.lvl-yellow #msgVi, body.lvl-red #msgVi { font-size:2.5vh; }
 body.lvl-red #sign { animation: signPulse 1.6s ease-in-out infinite; }
+body.lvl-red #sign.enter { animation: signIn .7s cubic-bezier(.2,.8,.25,1), signPulse 1.6s .7s ease-in-out infinite; }
 @keyframes signPulse { 50% { box-shadow: 0 0 0 2px rgba(229,71,58,.55), 0 0 60px rgba(229,71,58,.35); } }
+.chip.off { white-space:normal; }
+@media (prefers-reduced-motion: reduce) { #sign, #sign.enter, #countNum.bump, #headline { animation:none !important; } }
 
 /* ---------- mascot ---------- */
 #stage { position:fixed; left:2vw; bottom:0; height:78vh; display:flex; align-items:flex-end; gap:0; pointer-events:none; }
@@ -82,7 +110,7 @@ body.lvl-red #sign { animation: signPulse 1.6s ease-in-out infinite; }
 
 /* man hinh doc / nho: bien bao xuong duoi */
 @media (max-aspect-ratio: 4/3) {
-  #sign { left:4vw; right:4vw; width:auto; top:9vh; }
+  #sign, body.lvl-yellow #sign, body.lvl-red #sign { left:4vw; right:4vw; width:auto; top:9vh; }
   #stage { height:52vh; }
   #bubbleWrap { margin-bottom:10vh; max-width:56vw; }
 }
