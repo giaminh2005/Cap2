@@ -17,6 +17,19 @@ from common import badge, fmt_time, page_header, public_api_base, safe_get
 page_header("Hệ thống · Nguồn hình", "Camera",
             "Hình ảnh trực tiếp và trạng thái hai camera chân cầu. Trạng thái tự cập nhật mỗi 5 giây.")
 
+st.markdown("""<style>
+.sc-live.off .tag { position: absolute; top: 10px; left: 10px; }
+.sc-live.is-live { box-shadow: 0 0 0 2px var(--ok); }
+.sc-live.is-wait { box-shadow: 0 0 0 2px var(--warn); }
+.sc-live.is-wait .tag { background: var(--warn); border-color: var(--warn); }
+.sc-live.is-wait .tag::before { background: #FBF4E8; }
+.sc-live.is-lost { box-shadow: 0 0 0 2px var(--danger); }
+.sc-live.is-lost .tag { background: var(--danger); border-color: var(--danger); }
+.sc-live.is-lost .tag::before { background: #FBF4E8; }
+.sc-live.is-never .tag { background: rgba(20,17,15,.55); }
+.sc-live.is-never .tag::before { background: #B9AE9F; animation: none; }
+</style>""", unsafe_allow_html=True)
+
 BASE = public_api_base()
 TOKEN = quote(st.session_state.get("token") or "")
 CAM_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="#776B5F" stroke-width="1.5" stroke-linecap="round" '
@@ -41,18 +54,23 @@ def status(c: dict):
 
 
 def video(c: dict) -> str:
+    """Khung hinh luon cung kich thuoc 16:9; trang thai dat NGAY TREN khung de biet dau cau nao dang gap van de."""
     cid = c["camera_id"]
     if c.get("has_stream"):
-        return (f'<div class="sc-live"><span class="tag">Trực tiếp</span>'
+        return (f'<div class="sc-live is-live"><span class="tag">Đang phát trực tiếp</span>'
                 f'<span class="full"><a href="{stream_url(cid)}" target="_blank">Mở toàn màn hình ↗</a></span>'
                 f'<img src="{stream_url(cid)}" alt="Hình trực tiếp camera {cid}"></div>')
     if c["online"]:
-        text, sub = "Camera đang chạy nhưng không gửi hình lên web", "Camera được bật với tùy chọn không phát hình"
+        cls, tag = "is-wait", "Camera đang kết nối nhưng chưa có hình"
+        text, sub = "Chưa có hình", "Camera vẫn gửi nhịp tim và số đếm, nhưng đang chạy với tùy chọn không phát hình"
     elif c.get("last_seen"):
+        cls, tag = "is-lost", f"Mất tín hiệu · Lần cuối {fmt_time(c['last_seen'], '%H:%M')}"
         text, sub = "Không nhận được hình", f"Lần cuối thấy camera lúc {fmt_time(c['last_seen'], '%H:%M:%S %d/%m')}"
     else:
+        cls, tag = "is-never", "Chưa từng kết nối"
         text, sub = "Chưa có hình", "Camera chân cầu này chưa kết nối với máy chủ"
-    return f'<div class="sc-live off">{CAM_ICON}<div class="t">{text}</div><div class="m">{sub}</div></div>'
+    return (f'<div class="sc-live off {cls}"><span class="tag">{tag}</span>{CAM_ICON}'
+            f'<div class="t">{text}</div><div class="m">{sub}</div></div>')
 
 
 def specs(c: dict, wide: bool = False) -> str:

@@ -347,6 +347,23 @@ def empty_state(title: str, text: str = "", nums=None):
                 + (f'<div class="nums">{n}</div>' if n else "") + "</div>", unsafe_allow_html=True)
 
 
+def no_profiles_explainer(rng, key):
+    """Trong ky KHONG co ho so nhan dien: dat so luot vao cau ben canh de biet la camera co dem nhung khong nhan dien."""
+    bs = safe_get("/bridge/stats", {"group": "day", "date_from": rng[0].isoformat(), "date_to": rng[1].isoformat()}) or {}
+    entries = bs.get("total_entries") or 0
+    if entries:
+        text = (f"Hai camera đã đếm {fmt_int(entries)} lượt vào cầu nhưng chưa ghi hồ sơ nhận diện nào. Thường do camera "
+                "đang chạy với <code style='white-space:nowrap'>--no-demographics</code>, hoặc bộ nhận diện chưa nạp được (cửa sổ camera ghi "
+                "“Nhận diện: LỖI”).")
+    else:
+        text = "Trong kỳ này camera cũng chưa đếm được lượt vào cầu nào. Thử chọn khoảng thời gian khác."
+    empty_state("Chưa có hồ sơ khách trong kỳ", text,
+                [("Lượt vào cầu", fmt_int(entries)), ("Hồ sơ nhận diện", "0")])
+    if entries and st.button("Xem lượt qua cầu", icon=":material/swap_horiz:", key=f"goto_lq_{key}"):
+        st.session_state["range_day"] = (rng[0], rng[1])   # trang Luot qua cau mo dung ky dang xem
+        st.switch_page("views/luot_qua_cau.py")
+
+
 def skeleton(rows=(("100%", 180),), gap=10):
     """Khung cho nhap nhay trong luc dang tai du lieu (thay cho man hinh trong)."""
     return "".join(f'<div class="sc-skel" style="width:{w};height:{h}px;margin-bottom:{gap}px"></div>' for w, h in rows)
