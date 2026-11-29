@@ -23,7 +23,7 @@ st.set_page_config(page_title="SmartCau · Chùa Cầu Hội An", page_icon=":ma
                    initial_sidebar_state="expanded")
 
 from common import (ROLE_VI, alert_watcher, api_is_up, apply_theme, change_password_form,  # noqa: E402
-                    current_user, login_page, logout, restore_session)
+                    current_user, login_page, logout, restore_session, show_flash)
 
 if not restore_session():
     # Chua dang nhap: chi co 1 trang "Dang nhap" va AN menu, de menu cua phien truoc khong con sot lai sau khi dang xuat
@@ -93,4 +93,5 @@ with st.sidebar:
         logout()
     alert_watcher()          # thong bao noi khi co su co moi, o bat ky trang nao
 
+show_flash()             # thong bao nho sau thao tac luu (Da xac nhan su co, Da nhap 48 dong ve...)
 page.run()

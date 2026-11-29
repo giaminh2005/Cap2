@@ -38,6 +38,13 @@ python tools/simulate_bridge.py
 python tools/simulate_bridge.py --random 200
 ```
 
+Để trình diễn cảnh báo, chạy kịch bản demo. Cầu đi từ 14 người lên Vàng, lên Đỏ và sinh sự cố, giữ mức Đỏ 40 giây để bấm **Đã xử lý** ở trang **Trực ca & sự cố**, rồi tự hết quá tải. Lệnh này ghi dữ liệu thật, nên chỉ chạy trên cơ sở dữ liệu thử nghiệm.
+
+```powershell
+python tools/demo_kich_ban.py
+python tools/demo_kich_ban.py --giu-do 90 --nhanh
+```
+
 ## Cơ sở dữ liệu
 
 | Chế độ | Cấu hình |
