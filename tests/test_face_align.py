@@ -55,6 +55,7 @@ class FakeDF:
 
 
 def test_aligned_face_skips_detector_and_flips_when_unsure(monkeypatch):
+    monkeypatch.setattr(age, "DEMOGRAPHICS_BACKEND", "deepface")
     fake = FakeDF(man=60.0)
     monkeypatch.setattr(age, "_load_deepface", lambda: fake)
     r = age.estimate_from_aligned_face(np.zeros((224, 224, 3), np.uint8))
@@ -68,6 +69,7 @@ def test_aligned_face_skips_detector_and_flips_when_unsure(monkeypatch):
 
 
 def test_engine_uses_keypoint_path_weights_confidence_and_stops_race(monkeypatch):
+    monkeypatch.setattr(age, "DEMOGRAPHICS_BACKEND", "deepface")
     fake = FakeDF(man=97.0)
     monkeypatch.setattr(age, "_load_deepface", lambda: fake)
     eng = de.DemographicsEngine(enable_region=True)

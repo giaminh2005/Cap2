@@ -164,11 +164,21 @@ _CALIB_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "calib
 _AGE_CALIB = None
 
 
+# Phien ban cach nhan dien. He so hieu chinh hoc tu cach CU (khung mat DeepFace) khong con dung cho
+# cach moi -> bi bo qua; chay lai tools/eval_demographics.py --save-calibration de hoc lai.
+PIPELINE_VERSION = 2
+
+
 def load_age_calibration(path: str = _CALIB_FILE):
     global _AGE_CALIB
     try:
         with open(path, encoding="utf-8") as f:
             d = _json.load(f)
+        if d.get("pipeline") != PIPELINE_VERSION or d.get("backend", "deepface") != DEMOGRAPHICS_BACKEND:
+            _AGE_CALIB = None
+            print("[Hiệu chỉnh tuổi] Bỏ qua age_calibration.json (học từ cách nhận diện cũ / mô hình khác). "
+                  "Học lại: python tools/eval_demographics.py --dataset utkface ... --save-calibration")
+            return None
         _AGE_CALIB = (float(d["a"]), float(d["b"]))
     except (OSError, ValueError, KeyError):
         _AGE_CALIB = None
@@ -180,9 +190,6 @@ def calibrate_age(age: int) -> int:
         return age
     a, b = _AGE_CALIB
     return int(round(min(95, max(1, a * age + b))))
-
-
-load_age_calibration()
 
 
 _DEEPFACE = None
@@ -217,47 +224,60 @@ def _load_deepface():
               "  Kiểm tra nhanh: python -c \"from deepface import DeepFace; print('OK')\"\n")
         return None
 
-_original_load_deepface_code = _load_deepface.__code__
-
 
 # Backend nhan dien gioi tinh / tuoi: "insightface" (mac dinh, chinh xac cao cho chau A, nhe) hoac "deepface"
 DEMOGRAPHICS_BACKEND = _os.environ.get("SMARTCAU_DEMOGRAPHICS_BACKEND", "insightface")
+load_age_calibration()
 
 _INSIGHTFACE_SESSION = None
 _INSIGHTFACE_ERROR = None
 
+
 def _load_insightface():
-    """Nap model genderage cua InsightFace (chay bang ONNX Runtime - rat nhe, nhanh va chinh xac voi nguoi chau A)."""
+    """Nap bo mo hinh InsightFace buffalo_s (tim mat SCRFD + genderage) qua insight_face.py.
+    Tra ve session genderage (giu ten cu cho cac noi da goi) hoac None."""
     global _INSIGHTFACE_SESSION, _INSIGHTFACE_ERROR
-    if _INSIGHTFACE_SESSION is not None or _INSIGHTFACE_ERROR is not None:
+    import insight_face
+    if insight_face.load():
+        _INSIGHTFACE_SESSION = insight_face._ga
         return _INSIGHTFACE_SESSION
-    try:
-        import onnxruntime as ort
-        # Uu tien tim model ngay trong thu muc ai_engine/models/buffalo_s cua du an
-        local_model = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "models", "buffalo_s", "genderage.onnx")
-        user_model = _os.path.expanduser("~/.insightface/models/buffalo_s/genderage.onnx")
-        model_path = local_model if _os.path.exists(local_model) else user_model
-        if not _os.path.exists(model_path):
-            from insightface.app import FaceAnalysis
-            app = FaceAnalysis(name="buffalo_s", providers=["CPUExecutionProvider"])
-            app.prepare(ctx_id=0, det_size=(320, 320))
-            model_path = user_model
-        if _os.path.exists(model_path):
-            sess = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
-            _INSIGHTFACE_SESSION = sess
-            return _INSIGHTFACE_SESSION
-    except Exception as e:
-        _INSIGHTFACE_ERROR = e
-        print(f"[CANH BAO] Khong the nap InsightFace ({e}), chuyen sang dung DeepFace.")
+    _INSIGHTFACE_ERROR = insight_face.last_error()
     return None
+
 
 def demographics_status():
     """Kiem tra xem he thong AI co san sang nhan dien hay khong (InsightFace hoac DeepFace)."""
     if DEMOGRAPHICS_BACKEND == "insightface":
-        sess = _load_insightface()
-        if sess is not None:
+        if _load_insightface() is not None:
             return True, None
     return _load_deepface() is not None, _DEEPFACE_ERROR
+
+
+def _race_for_region(image_bgr, bbox):
+    """Uoc luong nhom khu vuc (DeepFace 'race') cho 1 khung mat, chi dung khi bat nguon khach."""
+    x1, y1, x2, y2 = [int(round(v)) for v in bbox]
+    h, w = image_bgr.shape[:2]
+    m = int(0.15 * max(x2 - x1, y2 - y1))
+    crop = image_bgr[max(0, y1 - m):min(h, y2 + m), max(0, x1 - m):min(w, x2 + m)]
+    if crop.size == 0:
+        return None
+    try:
+        r = _analyze_skip(crop, ["race"])
+        return (r or {}).get("race") or None
+    except Exception:
+        return None
+
+
+def _estimate_insightface(image_bgr, include_race: bool):
+    import insight_face
+    out = []
+    for f in insight_face.analyze(image_bgr):
+        age = calibrate_age(f["age"])
+        out.append({"age": age, "age_range": age_to_range(age), "gender": f["gender"],
+                    "gender_confidence": f["gender_confidence"], "region": f["region"],
+                    "race_probs": _race_for_region(image_bgr, f["bbox"]) if include_race else None})
+    return out
+
 
 def estimate_age_gender(image_bgr, detector_backend: str = None, include_race: bool = False) -> List[Dict]:
     """Tra ve danh sach dict, moi phan tu ung voi 1 khuon mat THAT phat
@@ -275,11 +295,15 @@ def estimate_age_gender(image_bgr, detector_backend: str = None, include_race: b
     nguyen tac su dung trong docstring cua region_mapping.py TRUOC khi
     bat tinh nang nay."""
     global _BACKEND_FALLBACK_TO_OPENCV
+    if image_bgr is None or image_bgr.size == 0:
+        return []
+    # InsightFace (mac dinh): tim mat bang SCRFD + cat mat DUNG chuan cua genderage (xem insight_face.py).
+    # Truoc day genderage chay tren khung mat SAT cua DeepFace + CLAHE -> gioi tinh 66-74%, tuoi ~ngau nhien.
+    if DEMOGRAPHICS_BACKEND == "insightface" and _load_insightface() is not None:
+        return _estimate_insightface(image_bgr, include_race)
+
     DeepFace = _load_deepface()
     if DeepFace is None:
-        return []
-
-    if image_bgr is None or image_bgr.size == 0:
         return []
     img_h, img_w = image_bgr.shape[:2]
 
@@ -334,17 +358,6 @@ def estimate_age_gender(image_bgr, detector_backend: str = None, include_race: b
         )
         confidence = gender_probs.get(dominant_gender, 0.0)
         age = calibrate_age(int(r.get("age", -1)))
-        # Neu InsightFace dang bat, dung ket qua tu InsightFace de co do chinh xac vuot troi cho nguoi chau A
-        if DEMOGRAPHICS_BACKEND == "insightface":
-            rx, ry, rw, rh = region.get("x", 0), region.get("y", 0), region.get("w", 0), region.get("h", 0)
-            if rw > 0 and rh > 0:
-                face_crop = image_bgr[max(0, ry):min(img_h, ry + rh), max(0, rx):min(img_w, rx + rw)]
-                if face_crop.size > 0:
-                    if_res = _predict_genderage_insightface(face_crop)
-                    if if_res is not None:
-                        dominant_gender, confidence, age = if_res
-                        age = calibrate_age(age)
-
         out.append({
             "age": age,
             "age_range": age_to_range(age),
@@ -520,11 +533,13 @@ _EYE_Y = 0.38          # vi tri 2 mat theo chieu cao anh mat chuan
 _EYE_SPAN = 0.33       # khoang cach 2 mat / chieu rong anh mat
 TTA_BELOW = 85.0       # gioi tinh < 85% chac chan -> phan tich them anh lat guong roi lay trung binh
 _NOSE, _LEYE, _REYE = 0, 1, 2
+_GA_EYE_SPAN, _GA_EYE_Y = 0.22, 0.44   # do tren anh mat SCRFD: mat cach ~0.33 khung, cao hon tam ~0.095 khung
 
 
 def align_face_for_insightface(frame, keypoints, kp_conf, min_conf: float = 0.5):
     """Can chinh mat rieng cho InsightFace genderage.onnx (96x96).
-    Mo hinh nay can truong nhin rong hon (bao gom ca tran va cam) voi eye_span ~0.26 va eye_y ~0.40.
+    Chi dung khi SCRFD khong tim duoc mat trong vung dau (insight_face.analyze_head). Ty le khop voi
+    cach cat chuan cua genderage (khung SCRFD x 1.5): eye_span ~0.22, eye_y ~0.44.
     Tra ve anh 96x96 BGR hoac None neu keypoints khong du tin cay."""
     import math
     import cv2
@@ -539,12 +554,12 @@ def align_face_for_insightface(frame, keypoints, kp_conf, min_conf: float = 0.5)
     if dist < 6:
         return None
     angle = math.degrees(math.atan2(by - ay, bx - ax))
-    # Tinh toan ty le chuan cho input 96x96 cua InsightFace genderage
-    scale = (0.26 * 96.0) / dist
+    # Ty le do tu SCRFD (khung mat 1.5x cua genderage): 2 mat cach nhau ~0.22 canh anh, o ~44% chieu cao
+    scale = (_GA_EYE_SPAN * 96.0) / dist
     cx, cy = (ax + bx) / 2.0, (ay + by) / 2.0
     M = cv2.getRotationMatrix2D((cx, cy), angle, scale)
     M[0, 2] += 48.0 - cx
-    M[1, 2] += 0.40 * 96.0 - cy
+    M[1, 2] += _GA_EYE_Y * 96.0 - cy
     face96 = cv2.warpAffine(frame, M, (96, 96), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return face96 if face96.size and np.isfinite(face96).all() else None
 
@@ -593,7 +608,7 @@ def _predict_genderage_insightface(face_bgr):
         return None
     try:
         import numpy as np
-        # Mo hinh genderage cua InsightFace duoc train tren ti le chuan (eye_span ~0.26).
+        # Anh vao phai la mat da cat theo chuan genderage (align_face_for_insightface, 96x96).
         h_in, w_in = face_bgr.shape[:2]
         if w_in != 96 or h_in != 96:
             resized = cv2.resize(face_bgr, (96, 96))
@@ -626,16 +641,15 @@ def estimate_from_aligned_face(face_bgr, include_race: bool = False, tta: bool =
     import cv2
     face = _apply_clahe(face_bgr)
 
-    # Uu tien dung InsightFace neu duoc chon va co san (va khong bi mock DeepFace trong unit test)
-    is_deepface_mocked = hasattr(_load_deepface, "_mock_self") or _load_deepface.__code__ != _original_load_deepface_code
-    if DEMOGRAPHICS_BACKEND == "insightface" and not is_deepface_mocked:
-        if_res = _predict_genderage_insightface(face)
+    # InsightFace: KHONG qua CLAHE (mo hinh hoc tren anh goc, CLAHE lam lech phan bo mau / do sang)
+    if DEMOGRAPHICS_BACKEND == "insightface":
+        if_res = _predict_genderage_insightface(face_bgr)
         if if_res is not None:
             g, g_conf, age_val = if_res
             # Test-time augmentation (TTA) khi do chac chan chua cao
             if tta and g_conf < TTA_BELOW:
                 try:
-                    if_res_flip = _predict_genderage_insightface(cv2.flip(face, 1))
+                    if_res_flip = _predict_genderage_insightface(cv2.flip(face_bgr, 1))
                     if if_res_flip is not None:
                         g2, g_conf2, age_val2 = if_res_flip
                         # Neu 2 ben cung doan 1 gioi tinh thi cong trung binh conf
@@ -653,7 +667,7 @@ def estimate_from_aligned_face(face_bgr, include_race: bool = False, tta: bool =
             if include_race:
                 # Chi neu nguoi dung bat tuy chon uoc luong vung mien thi moi goi nhe them DeepFace race
                 try:
-                    r_race = _analyze_skip(face, ["race"])
+                    r_race = _analyze_skip(face_bgr, ["race"])
                     if r_race:
                         race_probs = r_race.get("race")
                 except Exception:

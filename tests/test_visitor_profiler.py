@@ -159,3 +159,36 @@ def test_rejected_frames_do_not_vote():
     c = [0.9] * 3 + [0] * 14
     p.observe(1, blurry, (100, 60, 100, 220), 0, k, c)
     assert 1 not in eng.calls and p.label(1) == ["ID 1", "Hình bị nhòe"] and p.rejected["nhoe"] == 1
+
+
+class LeanEngine(FakeEngine):
+    """Chua bao gio du phieu de chot, nhung da nghieng ve 1 gioi tinh voi do tin cay `lean`."""
+
+    def __init__(self, lean, **kw):
+        super().__init__(ready_after=None, **kw)
+        self.lean = lean
+
+    def update(self, tid, frame, box, keypoints=None, kp_conf=None):
+        r = super().update(tid, frame, box, keypoints, kp_conf)
+        return {**r, "lean_gender": "Man", "lean_confidence": self.lean}
+
+
+def test_fast_walker_saved_with_leaning_result_when_confident_enough():
+    """Di nhanh qua vach, chi kip 2 phieu (chua du 4 de chot) nhung da 90% -> van luu Nam, khong 'Khong xac dinh'."""
+    p, posts = make(LeanEngine(0.9), gone_sec=1.0)
+    p.observe(8, FRAME, BOX, 0)
+    p.observe(8, FRAME, BOX, 0.1)
+    p.mark_entered(8, 0.2)
+    assert posts == []
+    p.step(1.5)                                  # da roi khung hinh
+    assert posts[0][1]["gender"] == "Man" and posts[0][1]["age_range"] == "25-34"
+    assert p.label(8)[1].startswith("Nam")
+
+
+def test_fast_walker_unknown_when_leaning_result_unsure():
+    p, posts = make(LeanEngine(0.6), gone_sec=1.0)
+    p.observe(9, FRAME, BOX, 0)
+    p.observe(9, FRAME, BOX, 0.1)
+    p.mark_entered(9, 0.2)
+    p.step(1.5)
+    assert posts[0][1]["gender"] is None         # 60% < 70% (BRULE-06) -> Khong xac dinh

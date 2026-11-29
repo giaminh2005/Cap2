@@ -129,6 +129,25 @@ def estimate_gender_signal_from_pose(keypoints, kp_conf) -> Optional[Tuple[str, 
     return "Woman", (0.5 - male_score) * 2
 
 
+# Trong so theo co mat: khoang cach 2 mat (px). genderage nhin anh 96x96 (2 mat cach ~21 px), nen mat
+# >= 18 px da gan du chi tiet (trong so 1); nho hon giam dan, toi thieu 0.4 de nguoi o xa van gop phieu.
+FULL_WEIGHT_EYE_PX = 18.0
+
+
+def _eye_px(keypoints):
+    try:
+        (lx, ly), (rx, ry) = keypoints[1], keypoints[2]
+        return ((lx - rx) ** 2 + (ly - ry) ** 2) ** 0.5
+    except (TypeError, IndexError, ValueError):
+        return None
+
+
+def face_size_weight(eye_px) -> float:
+    if eye_px is None:
+        return 1.0
+    return max(0.4, min(1.0, float(eye_px) / FULL_WEIGHT_EYE_PX))
+
+
 def _weighted_tally(votes) -> Tuple[Optional[str], float, float]:
     """Dung CHUNG cho ca bo phieu gioi tinh VA khoang tuoi (SUA LOI LAN 5).
     `votes`: iterable cac (nhan, trong_so). Tra ve (nhan_thang,
@@ -284,6 +303,10 @@ class TemporalVoter:
             "region": st.region,
             "region_confidence": round(st.region_confidence, 2),
             "n_votes": n_votes,
+            # Ket qua dang nghieng ve (chua chac da du nguong chot) - visitor_profiler dung khi nguoi
+            # di qua NHANH, roi khung hinh truoc khi du MIN_VOTES_BEFORE_READY phieu.
+            "lean_gender": winner,
+            "lean_confidence": round(confidence, 2),
         }
 
     def forget(self, track_id: int):
@@ -320,24 +343,41 @@ class DemographicsEngine:
         KHONG can tu quan ly cache ben ngoai nhu ban cu)."""
         # Race (de uoc luong nguon khach) chi chay toi khi du phieu -> moi lan phan tich nhanh hon
         want_race = self.enable_region and self._race_n.get(track_id, 0) < RACE_VOTES
-        # Neu InsightFace dang hoat dong, uu tien can chinh mat theo chuan 96x96 (truong nhin rong hon) de doan tuoi/gioi tinh chuan xac nhat
-        face = None
-        from age_gender_estimator import DEMOGRAPHICS_BACKEND, align_face_for_insightface
-        if DEMOGRAPHICS_BACKEND == "insightface":
-            face = align_face_for_insightface(frame, keypoints, kp_conf)
-        if face is None:
-            face = align_face_from_keypoints(frame, keypoints, kp_conf)
-        if face is not None:            # nhanh: cat mat theo keypoint, khong can tim mat
-            info = estimate_from_aligned_face(face, include_race=want_race)
-            self.last_path = "keypoint"
-        else:                           # du phong: model khong co keypoint -> DeepFace tu tim mat
-            info = estimate_demographics_from_person_box(frame, box, include_race=want_race)
-            self.last_path = "detector"
+        import age_gender_estimator as _age
+        info = None
+        size_w = 1.0
+        if _age.DEMOGRAPHICS_BACKEND == "insightface" and _age._load_insightface() is not None:
+            # Chuan nhat: tim mat SCRFD trong vung dau (theo keypoint, do phan giai goc) roi cat 1.5x
+            # dung cach genderage duoc huan luyen. Tim duoc ca mat nho / xa ma keypoint YOLO hay lech.
+            import insight_face
+            hit = insight_face.analyze_head(frame, keypoints, kp_conf)
+            if hit is not None:
+                age_v = _age.calibrate_age(hit["age"])
+                info = {"age": age_v, "age_range": _age.age_to_range(age_v), "gender": hit["gender"],
+                        "gender_confidence": hit["gender_confidence"], "race_probs": None}
+                if want_race:
+                    info["race_probs"] = _age._race_for_region(frame, hit["bbox"])
+                size_w = face_size_weight(hit.get("eye_px"))
+                self.last_path = "scrfd"
+        if info is None:
+            face = None
+            if _age.DEMOGRAPHICS_BACKEND == "insightface":
+                face = _age.align_face_for_insightface(frame, keypoints, kp_conf)
+            if face is None:
+                face = align_face_from_keypoints(frame, keypoints, kp_conf)
+            if face is not None:            # nhanh: cat mat theo keypoint, khong can tim mat
+                info = estimate_from_aligned_face(face, include_race=want_race)
+                self.last_path = "keypoint"
+                size_w = face_size_weight(_eye_px(keypoints))
+            else:                           # du phong: model khong co keypoint -> tu tim mat trong khung nguoi
+                info = estimate_demographics_from_person_box(frame, box, include_race=want_race)
+                self.last_path = "detector"
 
         if info["gender"] is not None:
             # Trong so = muc "chac chan" (50% -> 0, 100% -> 1): ket qua 55% gan nhu khong duoc tinh,
             # truoc day 55% van co trong so 0.55 gan bang 99% -> de bi keo sai.
-            df_conf = max(0.0, min(1.0, (info["gender_confidence"] - 50.0) / 50.0))
+            # Mat nho (nguoi o xa) van duoc bo phieu nhung trong so thap hon mat to, ro.
+            df_conf = max(0.0, min(1.0, (info["gender_confidence"] - 50.0) / 50.0)) * size_w
             self.voter.add_vote(track_id, info["gender"], df_conf)
             if info["age"] is not None:
                 # SUA LOI LAN 5: dung weight = do tin cay DeepFace cua CHINH

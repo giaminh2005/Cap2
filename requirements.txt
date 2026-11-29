@@ -34,9 +34,9 @@ pytest>=8.0
 httpx>=0.27                # FastAPI TestClient
 
 # Ghi chu:
-# - Mo hinh InsightFace: dat tep genderage.onnx (bo buffalo_s) vao ai_engine/models/buffalo_s/ hoac
-#   ~/.insightface/models/buffalo_s/. Neu muon tu tai, cai them: pip install insightface
-#   (tren Windows can "Microsoft C++ Build Tools"). Khong co mo hinh -> tu dung DeepFace.
+# - Mo hinh InsightFace: can 2 tep det_500m.onnx (tim mat) + genderage.onnx (bo buffalo_s) trong
+#   ai_engine/models/buffalo_s/ hoac ~/.insightface/models/buffalo_s/. Thieu thi lan chay dau TU TAI
+#   buffalo_s.zip (~120 MB, can Internet) - KHONG can pip install insightface. Khong co mo hinh -> DeepFace.
 # - DeepFace / tf-keras loi xung dot Keras: thu  pip install "tensorflow<2.16"  roi bo tf-keras.
 
 # --- PostgreSQL (Supabase) + doc .env ---
