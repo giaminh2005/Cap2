@@ -1,8 +1,9 @@
 """
 tools/eval_demographics.py  —  Do do chinh xac NHAN DIEN cho nghiem thu FR-09 va NFR-08
 ========================================================================================
-Chay CUNG ham nhan dien voi camera (age_gender_estimator.estimate_age_gender,
-DeepFace) tren tap anh cong khai co nhan, roi tinh:
+Chay CUNG ham nhan dien voi camera (age_gender_estimator.estimate_age_gender: mac dinh InsightFace
+SCRFD + genderage, hoac DeepFace neu SMARTCAU_DEMOGRAPHICS_BACKEND=deepface) tren tap anh cong khai co
+nhan, roi tinh:
 
     FR-09 (BRD) / Sprint 0 Bang 8:
         - Gioi tinh dung            >= 85%
@@ -174,7 +175,9 @@ def model_note():
     """Ghi dung mo hinh da chay that su (truoc day luon ghi DeepFace, ke ca khi InsightFace da duoc dung)."""
     import age_gender_estimator as age
     if age.DEMOGRAPHICS_BACKEND == "insightface" and age._INSIGHTFACE_SESSION is not None:
-        return "InsightFace buffalo_s genderage (ONNX) trên khuôn mặt do DeepFace tìm, qua age_gender_estimator.py"
+        calib = "có hiệu chỉnh tuổi" if age._AGE_CALIB else "không hiệu chỉnh tuổi"
+        return (f"InsightFace buffalo_s: tìm mặt SCRFD + genderage cắt chuẩn 1.5x (cách nhận diện "
+                f"v{age.PIPELINE_VERSION}, {calib}), qua age_gender_estimator.py")
     if age.DEMOGRAPHICS_BACKEND == "insightface":
         return f"DeepFace (dự phòng: không nạp được InsightFace – {age._INSIGHTFACE_ERROR})"
     return "DeepFace (SMARTCAU_DEMOGRAPHICS_BACKEND=deepface), qua age_gender_estimator.py"
@@ -214,6 +217,24 @@ def write_report(base, dataset, result, model_note):
     return text
 
 
+def write_details(path, records, edges):
+    """1 dong / anh: nhan that, du doan -> de mo bang Excel loc nhung anh bi doan sai."""
+    def label(i):
+        return "" if i is None or i < 0 else f"{edges[i][0]}-{edges[i][1]}"
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["anh", "nhom", "gioi_that", "gioi_doan", "tuoi_that", "tuoi_doan", "nhom_tuoi_that",
+                    "nhom_tuoi_doan", "dung_gioi", "lech_nhom_tuoi"])
+        for r in records:
+            found = r["pred_gender"] in ("Man", "Woman")
+            w.writerow([os.path.basename(r["path"]), r["group"], r["true_gender"], r["pred_gender"] or "",
+                        r.get("true_age_value") if r.get("true_age_value") is not None else "",
+                        r.get("pred_age_value") if r.get("pred_age_value") is not None else "",
+                        label(r["true_age"]), label(r["pred_age"]),
+                        "" if not found else int(r["pred_gender"] == r["true_gender"]),
+                        "" if not found or r["pred_age"] < 0 else abs(r["pred_age"] - r["true_age"])])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Đo độ chính xác giới tính / tuổi / công bằng (FR-09, NFR-08)")
     ap.add_argument("--dataset", choices=("fairface", "utkface"), required=True)
@@ -251,7 +272,8 @@ def main(argv=None):
     result = evaluate(records)
     out = args.out or os.path.join(os.path.abspath(args.images), f"ketqua_nhan_dien_{args.dataset}")
     print("\n" + write_report(out, args.dataset, result, model_note()))
-    print(f"\nĐã lưu {out}.md và {out}.csv")
+    write_details(out + "_chitiet.csv", records, edges)
+    print(f"\nĐã lưu {out}.md, {out}.csv và {out}_chitiet.csv (kết quả từng ảnh, để xem ảnh nào sai)")
     if args.save_calibration:
         cal = fit_age_calibration(records)
         if cal is None:
@@ -259,9 +281,12 @@ def main(argv=None):
         else:
             path = os.path.join(ROOT, "ai_engine", "calibration", "age_calibration.json")
             os.makedirs(os.path.dirname(path), exist_ok=True)
+            import age_gender_estimator as age
             with open(path, "w", encoding="utf-8") as f:
-                json.dump({**cal, "dataset": args.dataset, "created": datetime.now().isoformat(timespec="seconds")}, f, indent=2)
-            print(f"\nĐã lưu hiệu chỉnh tuổi: tuổi = {cal['a']} × tuổi_DeepFace + {cal['b']} "
+                json.dump({**cal, "dataset": args.dataset, "backend": age.DEMOGRAPHICS_BACKEND,
+                           "pipeline": age.PIPELINE_VERSION,
+                           "created": datetime.now().isoformat(timespec="seconds")}, f, indent=2)
+            print(f"\nĐã lưu hiệu chỉnh tuổi: tuổi = {cal['a']} × tuổi_mô_hình + {cal['b']} "
                   f"(sai số tuyệt đối TB {cal['mae_before']} → {cal['mae_after']} tuổi trên {cal['n']} ảnh) → {path}\n"
                   "Chạy lại script KHÔNG có --save-calibration (trên tập ảnh khác) để đo kết quả sau hiệu chỉnh.")
     v = result["verdict"]

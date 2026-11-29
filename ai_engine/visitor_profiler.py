@@ -30,13 +30,21 @@ UNKNOWN_AGE = "Khong xac dinh"
 REGION_TO_ORIGIN = {"Dong A / Noi dia": "Trong nuoc", "Phuong Tay": "Nuoc ngoai",
                     "Nam A": "Nuoc ngoai", "Khac": "Nuoc ngoai"}
 ORIGIN_MIN_SHARE = 0.55   # nhom khu vuc phai chiem >= 55% trong so phieu moi ket luan
+# Nguoi di NHANH: da vao cau / ra khoi khung hinh ma chua du so phieu de chot -> van luu ket qua dang
+# nghieng ve NEU da co >= FAST_MIN_VOTES phieu va do tin cay >= FAST_MIN_CONF (bang nguong 70% cua
+# BRULE-06). Duoi muc nay van ghi "Khong xac dinh" nhu cu.
+FAST_MIN_VOTES = 2
+FAST_MIN_CONF = 0.70
 
 
 # ---------------------------------------------------------------- chat luong mat
 # Chi dua khung hinh vao DeepFace khi mat DU TO, NHIN GAN THANG, KHONG NHOE.
 # Khung hinh xau (nghieng, xa, mo do chuyen dong) la nguon chinh gay doan sai
 # gioi tinh / tuoi; bo qua chung lam phieu bau sach hon (xem docs/AI_CAI_THIEN.md).
-MIN_EYE_PX = 18          # khoang cach 2 mat toi thieu (px) ~ mat rong >= 45-50 px (tang tu 14 -> 18)
+# Giam 18 -> 9: tim mat SCRFD trong vung dau (insight_face.analyze_head) van doan on dinh khi 2 mat chi
+# cach ~9 px (do tren anh thu nho dan: cung ket qua voi anh goc). Mat nho duoc trong so phieu thap hon
+# (demographics_engine.face_size_weight) thay vi bi bo -> nguoi o xa khong con bi bao "Lai gan camera hon".
+MIN_EYE_PX = 9           # khoang cach 2 mat toi thieu (px)
 MIN_SHARPNESS = 45.0     # phuong sai Laplacian vung dau; thap = nhoe (tang tu 35 -> 45)
 MIN_BOX_H = 130          # khi khong co keypoint: khung nguoi toi thieu (px) (tang tu 110 -> 130)
 _NOSE, _LEYE, _REYE = 0, 1, 2
@@ -136,6 +144,11 @@ class AsyncEngine:
                 self.q.put(("update", tid, (frame, box, keypoints, kp_conf)))   # frame khong bi ve len -> khong can copy
             return self.results.get(tid) or {"ready": False, "n_votes": 0, "_seq": 0}
 
+    def peek(self, tid) -> Optional[dict]:
+        """Ket qua moi nhat cua 1 track, KHONG gui them yeu cau phan tich."""
+        with self.lock:
+            return self.results.get(tid)
+
     def forget(self, tid):
         self.q.put(("forget", tid, None))
 
@@ -165,7 +178,7 @@ class VisitorProfiler:
     """
 
     def __init__(self, post: Callable[[str, dict], object], engine=None, with_origin: bool = True,
-                 camera_id: Optional[int] = None, analyze_interval: float = 0.3, give_up_sec: float = 5.0,
+                 camera_id: Optional[int] = None, analyze_interval: float = 0.12, give_up_sec: float = 5.0,
                  gone_sec: float = 1.5, forget_sec: float = 30.0, quality_gate: bool = True):
         if engine is None:
             from demographics_engine import DemographicsEngine
@@ -235,7 +248,7 @@ class VisitorProfiler:
         for tid, t in list(self._tracks.items()):
             if t.entered_at is not None and not t.done:
                 if now - t.entered_at >= self.give_up_sec or now - t.last_seen >= self.gone_sec:
-                    self._save_unknown(tid, t)
+                    self._save_best_effort(tid, t)
             if now - t.last_seen > self.forget_sec:
                 self.engine.forget(tid)
                 del self._tracks[tid]
@@ -284,6 +297,18 @@ class VisitorProfiler:
         t.saved, t.done = payload, True
         self.saved_count += 1
         self.engine.forget(tid)
+
+    def _save_best_effort(self, tid: int, t: _Track):
+        """Het thoi gian cho: luu ket qua dang nghieng ve neu du chac (>= 70%, >= 2 phieu), con lai
+        "Khong xac dinh". Lay ket qua MOI NHAT tu engine (engine chay nen co the vua co phieu moi)."""
+        peek = getattr(self.engine, "peek", None)
+        info = (peek(tid) if peek else None) or t.info or {}
+        g, conf = info.get("lean_gender"), float(info.get("lean_confidence") or 0)
+        if g and info.get("n_votes", 0) >= FAST_MIN_VOTES and conf >= FAST_MIN_CONF:
+            t.info = {**info, "gender": g, "confidence": conf, "ready": True}
+            self._save(tid, t)
+        else:
+            self._save_unknown(tid, t)
 
     def _save_unknown(self, tid: int, t: _Track):
         payload = {"track_id": tid, "age": None, "age_range": UNKNOWN_AGE, "gender": None,

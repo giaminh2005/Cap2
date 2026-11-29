@@ -416,7 +416,7 @@ def main():
     if args.demographics:
         import age_gender_estimator
         age_gender_estimator.DEFAULT_DETECTOR = args.face_detector
-        backend_name = "InsightFace (buffalo_s ONNX)" if age_gender_estimator.DEMOGRAPHICS_BACKEND == "insightface" else "DeepFace"
+        backend_name = "InsightFace (SCRFD + genderage, buffalo_s)" if age_gender_estimator.DEMOGRAPHICS_BACKEND == "insightface" else "DeepFace"
         print(f"[CAMERA {cam}] Đang khởi tạo bộ nhận diện {backend_name}...")
         ok_df, _err = age_gender_estimator.demographics_status()
         if not ok_df:
