@@ -6,13 +6,13 @@ tu tep CSV/Excel) va so voi luot vao long cau do 2 camera dem.
 """
 
 import io
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
 
-from common import (COLORS, HAS_PLOTLY, ApiError, api_delete, api_post, fmt_int, fmt_time, kpi, kpi_row,
-                    local_now, local_today, page_header, safe_get, style_fig)
+from common import (COLORS, HAS_PLOTLY, ApiError, api_delete, api_post, empty_state, flash, fmt_int, fmt_time, kpi,
+                    kpi_row, local_now, local_today, page_header, safe_get, style_fig)
 
 if HAS_PLOTLY:
     import plotly.graph_objects as go
@@ -51,7 +51,8 @@ with left, st.container(border=True):
             st.stop()
         try:
             api_post("/tickets", {"date": day_s, "hour": hour, "ticket_count": int(count)})
-            st.toast("Đã lưu số cuống vé.", icon=":material/check_circle:")
+            where = "cả ngày" if hour is None else f"khung {hour:02d}:00"
+            flash(f"Đã lưu {fmt_int(count)} vé cho {where}" + (f" (thay {fmt_int(cur)} vé)" if cur is not None and cur != count else ""))
             st.rerun()
         except ApiError as e:
             st.error(str(e))
@@ -75,6 +76,83 @@ def to_xlsx(df: pd.DataFrame) -> bytes:
     return buf.getvalue()
 
 
+def parse_upload(raw: pd.DataFrame):
+    """Doc tep so ve, chi ro tung dong loi (so dong tinh nhu trong Excel: dong 1 la tieu de)."""
+    df = raw.copy()
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    missing = [c for c in ("date", "ticket_count") if c not in df.columns]
+    if missing:
+        return [], [f"Thiếu cột {', '.join(missing)}. Tệp cần các cột date, hour, ticket_count (tải tệp mẫu ở trên)."]
+    items, problems, seen = [], [], {}
+    for idx, r in df.iterrows():
+        line = int(idx) + 2
+        tc = r["ticket_count"]
+        if pd.isna(tc):
+            continue
+        d = str(r["date"])[:10]
+        try:
+            d = date.fromisoformat(d).isoformat()
+        except ValueError:
+            problems.append(f"Dòng {line}: ngày “{r['date']}” không đúng dạng YYYY-MM-DD")
+            continue
+        h = r.get("hour") if "hour" in df.columns else None
+        if h is not None and not pd.isna(h):
+            try:
+                h = int(float(h))
+            except (TypeError, ValueError):
+                problems.append(f"Dòng {line}: giờ “{h}” không phải số")
+                continue
+            if not 0 <= h <= 23:
+                problems.append(f"Dòng {line}: giờ {h} phải từ 0 đến 23")
+                continue
+        else:
+            h = None
+        try:
+            v = float(tc)
+        except (TypeError, ValueError):
+            problems.append(f"Dòng {line}: số vé “{tc}” không phải số")
+            continue
+        if v < 0:
+            problems.append(f"Dòng {line} có số vé âm ({fmt_int(v)})")
+            continue
+        if not float(v).is_integer():
+            problems.append(f"Dòng {line}: số vé {v} không phải số nguyên")
+            continue
+        key = (d, h)
+        if key in seen:
+            problems.append(f"Dòng {line} trùng ngày và khung giờ với dòng {seen[key]}")
+            continue
+        seen[key] = line
+        items.append({"date": d, "hour": h, "ticket_count": int(v), "_line": line})
+    return items, problems
+
+
+def preview_with_changes(items):
+    """So voi so ve da nhap: dong nao moi, dong nao se thay so cu, dong nao khong doi."""
+    dates = sorted({i["date"] for i in items})
+    old = {(t["date"], t["hour"]): t["ticket_count"]
+           for t in (safe_get("/tickets", {"date_from": dates[0], "date_to": dates[-1]}) or [])}
+    out = []
+    for i in items:
+        prev = old.get((i["date"], i["hour"]))
+        dvi = f"{i['date'][8:]}/{i['date'][5:7]}"
+        where = f"Ngày {dvi}" if i["hour"] is None else f"Khung {i['hour']:02d}:00 ngày {dvi}"
+        kind = "new" if prev is None else "same" if prev == i["ticket_count"] else "replace"
+        out.append({"line": i.pop("_line"), "date_vi": dvi, "hour_vi": "Cả ngày" if i["hour"] is None else f"{i['hour']:02d}h",
+                    "new": i["ticket_count"], "old": prev, "kind": kind, "where": where,
+                    "change": {"new": "Mới", "same": "Không đổi"}.get(kind, f"Thay {fmt_int(prev)} → {fmt_int(i['ticket_count'])}")})
+    return out
+
+
+st.markdown("""<style>
+.sc-check { padding: 10px 14px; margin: 8px 0; font-size: .86rem; line-height: 1.55; border-left: 3px solid; }
+.sc-check ul { margin: 4px 0 0 18px; padding: 0; } .sc-check b { font-weight: 600; }
+.sc-check.bad { background: #FAEEEB; border-color: var(--danger); color: #5B1A12; }
+.sc-check.warn { background: #FBF4E4; border-color: var(--warn); color: #5B3F07; }
+.sc-check.ok { background: #EEF5EF; border-color: var(--ok); color: #24452C; }
+</style>""", unsafe_allow_html=True)
+
+
 with right, st.container(border=True):
     st.markdown('<div class="sc-eyebrow" style="margin-bottom:6px">Nhập từ tệp CSV / Excel</div>', unsafe_allow_html=True)
     kind = st.radio("Tệp mẫu", ["Từng giờ", "Cả ngày"], horizontal=True, key="tpl_kind")
@@ -85,31 +163,47 @@ with right, st.container(border=True):
                        icon=":material/download:", width="stretch")
     d2.download_button("Tải mẫu CSV", tpl.to_csv(index=False).encode("utf-8-sig"), f"mau_so_cuong_ve_{day_s}.csv",
                        "text/csv", icon=":material/download:", width="stretch")
-    up = st.file_uploader("Chọn tệp đã điền", type=["csv", "xlsx"],
+    up = st.file_uploader("Chọn tệp đã điền", type=["csv", "xlsx"], key=f"tk_up_{st.session_state.get('tk_up_v', 0)}",
                           help="Điền cột ticket_count rồi tải lên. Dòng để trống ticket_count sẽ bỏ qua.")
     if up is not None:
         try:
-            df_up = pd.read_csv(up) if up.name.endswith(".csv") else pd.read_excel(up)
-            df_up.columns = [str(c).strip().lower() for c in df_up.columns]
-            df_up = df_up[df_up["ticket_count"].notna()]
-            items = [{"date": str(r["date"])[:10],
-                      "hour": None if "hour" not in df_up or pd.isna(r.get("hour")) else int(r["hour"]),
-                      "ticket_count": int(r["ticket_count"])} for _, r in df_up.iterrows()]
-            if not items:
+            raw = pd.read_csv(up) if up.name.endswith(".csv") else pd.read_excel(up)
+        except Exception as e:   # tep hong / sai dinh dang
+            st.error(f"Không đọc được tệp: {e}")
+            raw = None
+        if raw is not None:
+            items, problems = parse_upload(raw)
+            if problems:
+                st.markdown('<div class="sc-check bad"><b>Cần sửa trước khi nhập</b><ul>'
+                            + "".join(f"<li>{p}</li>" for p in problems[:12])
+                            + (f"<li>… và {len(problems) - 12} lỗi khác</li>" if len(problems) > 12 else "")
+                            + "</ul></div>", unsafe_allow_html=True)
+            if not items and not problems:
                 st.warning("Tệp chưa có dòng nào điền số vé.")
-            else:
-                prev = pd.DataFrame(items)
-                prev["hour"] = prev["hour"].map(lambda h: "Cả ngày" if h is None or pd.isna(h) else f"{int(h):02d}h")
-                st.dataframe(prev.rename(columns={"date": "Ngày", "hour": "Giờ", "ticket_count": "Số vé"}),
-                             hide_index=True, width="stretch", height=min(300, 38 + 35 * len(prev)))
-                if st.button(f"Nhập {len(items)} dòng · tổng {sum(i['ticket_count'] for i in items):,} vé".replace(",", "."),
-                             type="primary"):
-                    api_post("/tickets/bulk", items)
-                    st.toast(f"Đã nhập {len(items)} dòng.", icon=":material/check_circle:")
-        except (KeyError, ValueError) as e:
-            st.error(f"Tệp không đúng định dạng (cần cột date, hour, ticket_count): {e}")
-        except ApiError as e:
-            st.error(str(e))
+            if items:
+                prev = preview_with_changes(items)
+                changes = [r for r in prev if r["kind"] == "replace"]
+                news = sum(1 for r in prev if r["kind"] == "new")
+                same = sum(1 for r in prev if r["kind"] == "same")
+                lines = [f"{r['where']} sẽ thay {fmt_int(r['old'])} vé bằng {fmt_int(r['new'])} vé" for r in changes[:4]]
+                if len(changes) > 4:
+                    lines.append(f"… và {len(changes) - 4} khung khác được thay")
+                st.markdown(f'<div class="sc-check {"warn" if changes else "ok"}"><b>{news} dòng mới · {len(changes)} dòng thay số cũ'
+                            f' · {same} dòng không đổi</b>' + ("<ul>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"
+                                                              if lines else "") + "</div>", unsafe_allow_html=True)
+                show = pd.DataFrame([{"Dòng": str(r["line"]), "Ngày": r["date_vi"], "Giờ": r["hour_vi"],
+                                      "Số vé": fmt_int(r["new"]), "Thay đổi": r["change"]} for r in prev])
+                st.dataframe(show, hide_index=True, width="stretch", height=min(300, 38 + 35 * len(show)))
+                total = sum(i["ticket_count"] for i in items)
+                if st.button(f"Nhập {len(items)} dòng · tổng {fmt_int(total)} vé", type="primary", disabled=bool(problems),
+                             help="Sửa các lỗi ở trên rồi tải lại tệp" if problems else None):
+                    try:
+                        api_post("/tickets/bulk", items)
+                        flash(f"Đã nhập {len(items)} dòng vé · {news} mới, {len(changes)} thay số cũ")
+                        st.session_state["tk_up_v"] = st.session_state.get("tk_up_v", 0) + 1   # xoa tep da chon
+                        st.rerun()
+                    except ApiError as e:
+                        st.error(str(e))
 
 st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
 view = st.segmented_control("Xem đối chiếu", ["Theo ngày (nhiều ngày)", "Theo giờ trong 1 ngày"],
@@ -195,7 +289,8 @@ if rows:
             "entries": "Lượt vào", "tickets": "Số vé", "gap": "Chênh lệch", "gap_rate_pct": "Tỷ lệ (%)"})
         st.dataframe(show, hide_index=True, width="stretch")
 else:
-    st.info("Chưa có lượt vào cầu nào trong ngày này.")
+    empty_state("Chưa có lượt vào cầu nào trong ngày này",
+                "Đối chiếu cần lượt vào do hai camera chân cầu đếm. Chọn ngày khác, hoặc xem đối chiếu theo nhiều ngày.")
 
 with st.expander("Số vé đã nhập trong ngày"):
     tickets = safe_get("/tickets", {"date_from": day_s, "date_to": day_s}) or []
@@ -206,8 +301,9 @@ with st.expander("Số vé đã nhập trong ngày"):
         if c2.button("Xóa", key=f"del{t['id']}"):
             try:
                 api_delete(f"/tickets/{t['id']}")
+                flash(f"Đã xóa số vé {'cả ngày' if t['hour'] is None else str(t['hour']) + 'h'}", ":material/delete:")
                 st.rerun()
             except ApiError as e:
                 st.error(str(e))
     if not tickets:
-        st.caption("Chưa nhập số vé cho ngày này.")
+        st.caption("Chưa nhập số vé cho ngày này. Nhập tay ở khung bên trái hoặc tải tệp Excel ở khung bên phải.")

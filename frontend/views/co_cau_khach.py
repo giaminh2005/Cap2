@@ -10,7 +10,7 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
-from common import (AGE_ORDER, COLORS, HAS_PLOTLY, fmt_int, kpi, kpi_row, local_today, page_header,
+from common import (AGE_ORDER, COLORS, HAS_PLOTLY, fmt_int, no_profiles_explainer, kpi, kpi_row, local_today, page_header,
                     safe_get, style_fig)
 
 if HAS_PLOTLY:
@@ -43,7 +43,7 @@ kpi_row([
 ])
 
 if not d["total"]:
-    st.info("Chưa có hồ sơ khách nào trong khoảng thời gian này.")
+    no_profiles_explainer(picked, "cc")
     st.stop()
 
 
