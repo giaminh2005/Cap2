@@ -69,11 +69,14 @@ const CONFIG = {
     redDown: ["Cảm ơn bạn đã kiên nhẫn chờ đợi!"],
     quiet: ["{chao}! Mời bạn đến tham quan Chùa Cầu, di tích hơn 400 năm tuổi của Hội An."],
   },
+  /* head = cau lon nhat, khach doc dau tien (Vang/Do). vi/en = dong giai thich ben duoi. */
   sign: {
-    green: { chip: "AN TOÀN", vi: "MỜI QUÝ KHÁCH THAM QUAN", en: "WELCOME · PLEASE ENTER" },
-    yellow: { chip: "ĐI CHẬM", vi: "CẦU SẮP ĐẦY · XIN ĐI CHẬM", en: "NEARLY FULL · PLEASE KEEP MOVING" },
-    red: { chip: "QUÁ TẢI", vi: "CẦU ĐANG ĐẦY · VUI LÒNG CHỜ", en: "THE BRIDGE IS FULL · PLEASE WAIT" },
+    green: { chip: "AN TOÀN", head: "", headEn: "", vi: "MỜI QUÝ KHÁCH THAM QUAN", en: "WELCOME · PLEASE ENTER" },
+    yellow: { chip: "ĐI CHẬM", head: "XIN ĐI CHẬM", headEn: "PLEASE KEEP MOVING", vi: "CẦU SẮP ĐẦY · KHÔNG DỪNG LẠI TRÊN CẦU", en: "NEARLY FULL · DO NOT STOP ON THE BRIDGE" },
+    red: { chip: "QUÁ TẢI", head: "VUI LÒNG CHỜ", headEn: "PLEASE WAIT", vi: "CẦU ĐANG ĐẦY · XIN CHỜ Ở ĐẦU CẦU", en: "THE BRIDGE IS FULL · PLEASE WAIT HERE" },
   },
+  signFirstMs: 900,               // doi muc: bien bao doi truoc, mascot dien sau khoang nay
+  countTweenMs: 650,              // so nguoi chay tu so cu toi so moi
 };
 
 /* ---------------------------------------------------------------- tien ich */
@@ -237,21 +240,54 @@ const BG = {
 /* ---------------------------------------------------------------- trang thai */
 const S = {
   level: null, onbridge: 0, dem: 0, capacity: 20, wait: null, waitEn: null,
-  lastOk: Date.now(), offline: false, booted: false,
+  lastOk: Date.now(), lastFresh: 0, offline: false, booted: false,
   lastDemUp: Date.now(), lastGuestLine: 0, nextAct: 0,
   tour: null, override: null, overrideBump: 0,
 };
 
+/* So nguoi chay muot tu so dang hien toi so moi (14 -> 15), khong nhay cung. */
+const Count = {
+  shown: null, target: 0, raf: 0,
+  set(n) {
+    if (this.shown === null) { this.shown = n; this.target = n; $("countNum").textContent = n; return; }
+    if (n === this.target) return;
+    const from = this.shown, t0 = performance.now(), dur = CONFIG.countTweenMs;
+    this.target = n; cancelAnimationFrame(this.raf);
+    const el = $("countNum"); el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      this.shown = Math.round(from + (n - from) * e); el.textContent = this.shown;
+      if (k < 1) this.raf = requestAnimationFrame(step);
+    };
+    this.raf = requestAnimationFrame(step);
+  },
+};
+
+let signLevel = null;
 function applySign() {
   const lv = S.level || "green", t = CONFIG.sign[lv];
-  document.body.classList.remove("lvl-green", "lvl-yellow", "lvl-red");
-  document.body.classList.add("lvl-" + lv);
+  if (signLevel !== lv) {               // doi muc: bien bao "bat" len (chay lai hieu ung) truoc khi mascot dien
+    document.body.classList.remove("lvl-green", "lvl-yellow", "lvl-red");
+    document.body.classList.add("lvl-" + lv);
+    const sg = $("sign"); sg.classList.remove("enter"); void sg.offsetWidth; if (signLevel !== null) sg.classList.add("enter");
+    signLevel = lv;
+  }
   $("level-chip-big").textContent = t.chip; $("chipLevel").textContent = t.chip;
+  $("headVi").textContent = t.head; $("headEn").textContent = t.headEn; $("headline").hidden = !t.head;
   $("msgVi").textContent = t.vi; $("msgEn").textContent = t.en;
-  $("countNum").textContent = S.onbridge; $("countCap").textContent = "/ " + S.capacity;
+  Count.set(S.onbridge); $("countCap").textContent = "/ " + S.capacity;
   $("chipCount").textContent = `${S.onbridge} người trên cầu`;
-  $("wait").textContent = lv === "red" && S.wait ? `Thời gian chờ dự kiến: ${S.wait} · Estimated wait: ${S.waitEn}` : "";
+  const showWait = lv === "red" && S.wait;
+  $("wait").hidden = !showWait;
+  $("waitVi").textContent = showWait ? `Thời gian chờ dự kiến ${S.wait}` : "";
+  $("waitEn").textContent = showWait ? `Estimated wait ${S.waitEn}` : "";
   $("chipOffline").hidden = !S.offline;
+  if (S.offline) {
+    const d = new Date(S.lastFresh + utcOffsetH * 3600e3);
+    $("chipOffline").textContent = S.lastFresh
+      ? `● Dữ liệu chưa cập nhật · lần cuối ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}`
+      : "● Dữ liệu chưa cập nhật";
+  }
 }
 
 /* Doi muc chay noi tiep (hang doi): doan di ra / di vao khong bi cat ngang giua chung. */
@@ -259,7 +295,8 @@ let levelChain = Promise.resolve();
 function onLevelChange(prev, next) {
   if (next === "red") startTour(); else stopTour();   // phong nen doi ngay, mascot dien sau
   $("bubble").classList.remove("show");               // bo cau thoai cu cua muc truoc
-  queueMascot(() => handleLevel(prev, next));
+  // Bien bao doi ngay (applySign); mascot cho bien bao hien xong roi moi di chuyen
+  queueMascot(async () => { await sleep(CONFIG.signFirstMs); await handleLevel(prev, next); });
 }
 function queueMascot(fn) { levelChain = levelChain.then(fn).catch(console.error); }
 
@@ -350,6 +387,7 @@ async function poll() {
     const d = await r.json();
     S.lastOk = Date.now(); utcOffsetH = d.utc_offset_hours ?? 7;
     S.offline = !!d.stale; S.capacity = d.capacity; S.wait = d.wait_label; S.waitEn = d.wait_label_en;
+    if (!d.stale) S.lastFresh = Date.now();
     let onb = d.onbridge, dem = d.dem, code = d.level;
     if (S.override) { code = S.override; S.offline = false; }
     dem += S.overrideBump; onb += S.overrideBump;
@@ -368,7 +406,7 @@ async function poll() {
       if (next !== S.level) { const prev = S.level; S.level = next; applySign(); onLevelChange(prev, next); }
     }
   } catch (e) {
-    if (Date.now() - S.lastOk > CONFIG.offlineAfterMs) S.offline = true;
+    if (Date.now() - S.lastOk > CONFIG.offlineAfterMs) { S.offline = true; S.lastFresh = S.lastFresh || S.lastOk; }
   }
   applySign();
 }
