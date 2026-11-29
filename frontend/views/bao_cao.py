@@ -5,6 +5,8 @@ Bao cao ngay / tuan / thang tu du lieu that, chi so KPI, bieu do nhiet gio x thu
 xuat Excel + PDF, danh sach bao cao ngay TU DONG lap sau gio dong cua.
 """
 
+import hashlib
+import json
 from datetime import date, timedelta
 
 import pandas as pd
@@ -13,11 +15,23 @@ import streamlit as st
 from backend.report_export import (ORG_NAME, ORG_PARENT, PDF_DEFAULTS, SECTIONS, period_label, report_tables, to_excel,
                                    to_pdf)
 from common import (C, HAS_PLOTLY, ApiError, current_user, insight_list, api_get_bytes, api_post, empty, fmt_duration,
-                    fmt_int, fmt_pct, fmt_time, has_role, kpi, kpi_row, local_today, page_header, safe_get, section,
+                    fmt_int, fmt_pct, fmt_time, has_role, kpi, kpi_row, local_now, local_today, page_header, safe_get, section,
                     style_fig)
 
 if HAS_PLOTLY:
     import plotly.graph_objects as go
+
+# Trang thai nut tai PDF: Dang lap / San sang tai / Tuy chinh da doi
+st.markdown("""<style>
+.sc-pdf { font-size: .84rem; color: var(--muted); padding: 8px 12px; border: 1px dashed var(--line); margin-top: 2px; line-height: 1.5; }
+.sc-pdf.ok { color: #24452C; background: #EEF5EF; border: 1px solid #C9D9CC; animation: sc-pdf-in .4s ease-out; }
+.sc-pdf.warn { color: #5B3F07; background: #FBF4E4; border: 1px solid #E8D6AE; }
+.sc-pdf.busy { color: var(--teal); background: #EFF5F4; border: 1px solid #C5D6D4; }
+.sc-pdf.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; vertical-align: -1px; animation: sc-spin .8s linear infinite; }
+@keyframes sc-spin { to { transform: rotate(360deg); } }
+@keyframes sc-pdf-in { from { opacity: 0; transform: translateY(3px); } }
+</style>""", unsafe_allow_html=True)
 
 page_header("Phân tích · Báo cáo", "Báo cáo định kỳ",
             "Lượng khách, chỉ số an toàn và cơ cấu khách theo ngày, tuần, tháng, năm hoặc khoảng thời gian tùy chọn. "
@@ -76,20 +90,48 @@ with st.container(border=True):
             "approver": approver, "recipients": recipients, "notes": notes,
             "org_parent": org_parent, "org_name": org_name}
     name = f"bao_cao_{period}_{r['date_from']}_{r['date_to']}"
+    # Dau van tay cua PDF = ky bao cao + moi tuy chinh. Doi bat ky tuy chinh nao -> PDF da lap khong con dung.
+    fingerprint = hashlib.sha1(json.dumps({"name": name, **opts}, sort_keys=True, ensure_ascii=False)
+                               .encode("utf-8")).hexdigest()
+    got = st.session_state.get("pdf_built")            # {"name", "fp", "bytes", "at"}
+    same_period = bool(got) and got["name"] == name
+    ready = same_period and got["fp"] == fingerprint
+    stale = same_period and not ready
+
     b1, b2, b3 = st.columns([1, 1, 2])
-    if b1.button("Lập báo cáo PDF", type="primary", icon=":material/picture_as_pdf:", width="stretch"):
-        with st.spinner("Đang lập báo cáo và vẽ biểu đồ..."):
-            try:
-                st.session_state["pdf_bytes"] = (name, to_pdf(r, opts))
-            except ImportError as e:
-                st.error(f"Thiếu thư viện: {e}. Chạy: pip install fpdf2 matplotlib")
+    build = b1.button("Lập lại PDF" if stale else "Lập báo cáo PDF", type="primary" if not ready else "secondary",
+                      icon=":material/picture_as_pdf:", width="stretch")
     b2.download_button("Xuất Excel", data=to_excel(r), width="stretch", icon=":material/table_view:",
                        file_name=f"{name}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    got = st.session_state.get("pdf_bytes")
-    if got and got[0] == name:
-        b3.download_button("Tải PDF vừa lập", data=got[1], file_name=f"{name}.pdf", mime="application/pdf",
-                           icon=":material/download:", width="stretch")
+    if build:
+        status = b3.empty()
+        status.markdown('<div class="sc-pdf busy">Đang lập PDF · vẽ biểu đồ và dàn trang…</div>', unsafe_allow_html=True)
+        try:
+            pdf = to_pdf(r, opts)
+            got = {"name": name, "fp": fingerprint, "bytes": pdf, "at": local_now().strftime("%H:%M:%S")}
+            st.session_state["pdf_built"] = got
+            ready, stale = True, False
+            st.toast(f"Đã lập PDF {period_label(r)}", icon=":material/check_circle:")
+        except ImportError as e:
+            st.error(f"Thiếu thư viện: {e}. Chạy: pip install fpdf2 matplotlib")
+        status.empty()
+    if ready:
+        with b3:
+            st.download_button("Sẵn sàng tải PDF", data=got["bytes"], file_name=f"{name}.pdf", mime="application/pdf",
+                               icon=":material/download:", width="stretch", type="primary")
+            st.markdown(f'<div class="sc-pdf ok">Lập lúc {got["at"]} · {len(got["bytes"]) // 1024} KB · '
+                        f'{"có" if opts["charts"] else "không có"} biểu đồ · {len(opts["sections"])} mục</div>',
+                        unsafe_allow_html=True)
+    elif stale:
+        with b3:
+            st.download_button("Tải PDF", data=b"", disabled=True, icon=":material/download:", width="stretch",
+                               key="pdf_stale")
+            st.markdown('<div class="sc-pdf warn">Tùy chỉnh đã đổi · Lập lại PDF để tải đúng nội dung mới</div>',
+                        unsafe_allow_html=True)
+    else:
+        b3.markdown('<div class="sc-pdf">Chưa lập PDF cho kỳ này. Bấm Lập báo cáo PDF, nút tải sẽ hiện ở đây.</div>',
+                    unsafe_allow_html=True)
 
 kpi_row([
     kpi("Lượt vào cầu", fmt_int(r["total_entries"]),
