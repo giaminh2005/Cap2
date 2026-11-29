@@ -191,6 +191,98 @@ _THEME_CSS_RAW = (
         [data-baseweb="tab-list"] { gap: 24px; border-bottom: 1px solid var(--line); }
         [data-baseweb="tab"] { font-weight: 500; letter-spacing: .02em; }
         [data-testid="stCaptionContainer"] { color: var(--muted); }
+
+        /* --- chuyen dong: so dem chay, thanh suc chua truot, mau theo muc canh bao doi mem --- */
+        @property --sc-n { syntax: '<integer>'; initial-value: 0; inherits: false; }
+        .sc-count { --sc-n: var(--to); counter-reset: scn var(--sc-n); font-variant-numeric: tabular-nums; }
+        .sc-count::after { content: counter(scn); }
+        .sc-count.a { animation: sc-count-a .7s cubic-bezier(.2,.7,.3,1) both; }
+        .sc-count.b { animation: sc-count-b .7s cubic-bezier(.2,.7,.3,1) both; }
+        @keyframes sc-count-a { from { --sc-n: var(--from); } to { --sc-n: var(--to); } }
+        @keyframes sc-count-b { from { --sc-n: var(--from); } to { --sc-n: var(--to); } }
+        .sc-pop.a { animation: sc-pop-a .5s ease-out; } .sc-pop.b { animation: sc-pop-b .5s ease-out; }
+        @keyframes sc-pop-a { 40% { transform: translateY(-3px) scale(1.04); } }
+        @keyframes sc-pop-b { 40% { transform: translateY(-3px) scale(1.04); } }
+        .sc-tone { --c: var(--c1); border-color: var(--c) !important; }
+        .sc-tone.a { animation: sc-tone-a .9s ease both; } .sc-tone.b { animation: sc-tone-b .9s ease both; }
+        @keyframes sc-tone-a { from { --c: var(--c0); } to { --c: var(--c1); } }
+        @keyframes sc-tone-b { from { --c: var(--c0); } to { --c: var(--c1); } }
+        @property --c { syntax: '<color>'; initial-value: #3C6E47; inherits: true; }
+
+        /* --- khoi "Tren cau luc nay" --- */
+        .sc-hero { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--c);
+                   display: grid; grid-template-columns: 1.35fr 1fr; gap: 8px 28px; padding: 18px 22px 16px; }
+        .sc-hero .viz { min-width: 0; }
+        .sc-hero .num { font-size: 4.2rem; line-height: 1; font-weight: 500; color: var(--c); letter-spacing: -.02em;
+                        display: inline-block; }
+        .sc-hero .cap { font-size: 1.5rem; color: var(--muted); font-weight: 300; margin-left: 6px; }
+        .sc-hero .guide { font-size: 1.02rem; font-weight: 600; color: var(--ink); margin-top: 10px; letter-spacing: .01em; }
+        .sc-hero .guide span { color: var(--c); }
+        .sc-hero .hint { color: var(--muted); font-size: .86rem; font-weight: 300; margin-top: 2px; }
+        .sc-hero .badges { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+        .sc-stale { display: inline-flex; align-items: center; gap: 7px; margin: 10px 0 14px; padding: 4px 10px; font-size: .8rem;
+                    color: #8A5E0B; background: #FBF4E4; border: 1px solid #E8D6AE; }
+        .sc-stale::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn);
+                            animation: sc-pulse 1.4s ease-in-out infinite; }
+        .sc-fresh { margin: 10px 0 14px; font-size: .78rem; color: var(--muted); letter-spacing: .02em; }
+        .sc-fresh::before { content: "●"; color: var(--ok); margin-right: 6px; font-size: .7rem; animation: sc-pulse 2s ease-in-out infinite; }
+        @media (max-width: 900px) { .sc-hero { grid-template-columns: 1fr; } }
+
+        /* thanh suc chua co moc Vang / Do */
+        .sc-gauge { position: relative; height: 10px; background: #EAE2D4; margin: 16px 0 22px; }
+        .sc-gauge .fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--w1); background: var(--c); }
+        .sc-gauge .fill.a { animation: sc-w-a .8s cubic-bezier(.2,.7,.3,1) both; }
+        .sc-gauge .fill.b { animation: sc-w-b .8s cubic-bezier(.2,.7,.3,1) both; }
+        @keyframes sc-w-a { from { width: var(--w0); } to { width: var(--w1); } }
+        @keyframes sc-w-b { from { width: var(--w0); } to { width: var(--w1); } }
+        .sc-gauge .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); opacity: .55; }
+        .sc-gauge .mark i { position: absolute; top: 16px; transform: translateX(-50%); font-style: normal; font-size: .68rem;
+                            letter-spacing: .08em; color: var(--muted); white-space: nowrap; }
+
+        /* --- the su co --- */
+        .sc-inc { border-left: 4px solid var(--c); padding-left: 14px; }
+        .sc-inc.new { animation: sc-flash 1.1s ease-in-out 6; }
+        @keyframes sc-flash { 50% { background: rgba(142,36,24,.10); box-shadow: 0 0 0 3px rgba(142,36,24,.18); } }
+        .sc-timer { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: .82rem; font-weight: 600;
+                    letter-spacing: .06em; color: #FBF4E8; background: var(--danger); font-variant-numeric: tabular-nums; }
+        .sc-timer::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #FBF4E8;
+                            animation: sc-pulse 1s ease-in-out infinite; }
+        .sc-acked { display: inline-block; padding: 6px 12px; font-size: .88rem; color: #24452C; background: #EEF5EF;
+                    border: 1px solid #C9D9CC; margin-top: 8px; animation: sc-in .45s ease-out; }
+        .sc-acked b { font-weight: 600; }
+        @keyframes sc-in { from { opacity: 0; transform: translateY(4px); } }
+        .sc-steps { display: flex; align-items: flex-start; margin: 14px 0 4px; max-width: 620px; }
+        .sc-step { flex: 1; position: relative; padding-top: 18px; font-size: .78rem; color: var(--muted); }
+        .sc-step::before { content: ""; position: absolute; top: 4px; left: 0; width: 11px; height: 11px; border-radius: 50%;
+                           border: 2px solid var(--stone, #B9AE9F); background: var(--surface); z-index: 1; }
+        .sc-step::after { content: ""; position: absolute; top: 9px; left: 13px; right: 4px; height: 2px; background: var(--line); }
+        .sc-step:last-child::after { display: none; }
+        .sc-step b { display: block; color: var(--ink); font-size: .8rem; letter-spacing: .04em; font-weight: 600; }
+        .sc-step.done::before { background: var(--ok); border-color: var(--ok); }
+        .sc-step.done::after { background: var(--ok); opacity: .5; }
+        .sc-step.now::before { background: var(--danger); border-color: var(--danger); animation: sc-pulse 1.2s ease-in-out infinite; }
+        .sc-confirm { border: 1px solid #E6C3BC; background: #FAEEEB; padding: 10px 14px; font-size: .88rem; color: #5B1A12; margin-top: 6px; }
+
+        /* --- trang thai trong co huong dan --- */
+        .sc-empty-box { border: 1px dashed #D5C8B2; background: repeating-linear-gradient(135deg, var(--surface) 0 14px, #FAF6EE 14px 28px);
+                        padding: 22px 24px; margin: 8px 0 10px; }
+        .sc-empty-box .t { font-family: var(--serif); font-size: 1.3rem; font-weight: 600; color: var(--ink); }
+        .sc-empty-box .m { color: var(--muted); font-size: .88rem; margin-top: 4px; line-height: 1.6; max-width: 760px; }
+        .sc-empty-box .nums { display: flex; gap: 28px; margin-top: 12px; flex-wrap: wrap; }
+        .sc-empty-box .nums div { font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+        .sc-empty-box .nums b { display: block; font-family: var(--sans); font-size: 1.6rem; font-weight: 500; color: var(--ink);
+                                letter-spacing: 0; text-transform: none; }
+
+        /* --- khung cho (skeleton) khi dang tai --- */
+        .sc-skel { background: linear-gradient(90deg, #EEE6D8 0%, #F7F2E9 40%, #EEE6D8 80%); background-size: 300% 100%;
+                   animation: sc-shimmer 1.3s linear infinite; }
+        @keyframes sc-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+
+        /* --- vach mau muc canh bao tren dau moi trang --- */
+        .stApp::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 999990;
+                         background: var(--sc-level, transparent); transition: background .8s ease; pointer-events: none; }
+        @media (prefers-reduced-motion: reduce) {
+            .sc-count.a, .sc-count.b, .sc-gauge .fill, .sc-tone.a, .sc-tone.b, .sc-inc.new, .sc-pop.a, .sc-pop.b { animation: none !important; } }
         </style>
         """
 )
@@ -246,6 +338,66 @@ def alert_box(text: str, tone: str = "danger"):
 
 def empty(text: str):
     st.markdown(f'<div class="sc-empty">{text}</div>', unsafe_allow_html=True)
+
+
+def empty_state(title: str, text: str = "", nums=None):
+    """Bang / bieu do trong NHUNG noi ro vi sao va lam gi tiep. nums: [(nhan, gia tri), ...] de dat so canh nhau."""
+    n = "".join(f"<div>{k}<b>{v}</b></div>" for k, v in (nums or []))
+    st.markdown(f'<div class="sc-empty-box"><div class="t">{title}</div>' + (f'<div class="m">{text}</div>' if text else "")
+                + (f'<div class="nums">{n}</div>' if n else "") + "</div>", unsafe_allow_html=True)
+
+
+def skeleton(rows=(("100%", 180),), gap=10):
+    """Khung cho nhap nhay trong luc dang tai du lieu (thay cho man hinh trong)."""
+    return "".join(f'<div class="sc-skel" style="width:{w};height:{h}px;margin-bottom:{gap}px"></div>' for w, h in rows)
+
+
+# ------------------------------------------------------------- chuyen dong
+def _anim(key: str, value):
+    """Giu (gia tri cu, gia tri moi, pha a/b) on dinh cho toi khi gia tri doi.
+    Doi pha a<->b moi lan gia tri doi -> trinh duyet chay lai hieu ung; khong doi -> HTML giu nguyen, khong chay lai."""
+    k = f"_anim_{key}"
+    prev = st.session_state.get(k)
+    if prev is None:
+        prev = (value, value, "a")
+    elif prev[1] != value:
+        prev = (prev[1], value, "b" if prev[2] == "a" else "a")
+    st.session_state[k] = prev
+    return prev
+
+
+def count_up(key: str, value: int, start_from_zero: bool = True) -> str:
+    """So dem chay muot tu so cu toi so moi (14 -> 15). Lan dau mo trang chay tu 0."""
+    value = int(value or 0)
+    if start_from_zero and f"_anim_{key}" not in st.session_state:
+        st.session_state[f"_anim_{key}"] = (0, 0, "b")
+    old, new, ph = _anim(key, value)
+    return f'<span class="sc-count {ph}" style="--from:{int(old)};--to:{int(new)}" role="text" aria-label="{new}"></span>'
+
+
+def tone_style(key: str, color: str) -> tuple:
+    """Mau theo muc canh bao doi mem (Xanh -> Vang -> Do). Tra ve (class, style) gan vao khoi co .sc-tone."""
+    old, new, ph = _anim(key, color)
+    return f"sc-tone {ph}", f"--c0:{old};--c1:{new}"
+
+
+def width_style(key: str, pct: float) -> tuple:
+    old, new, ph = _anim(key, round(float(pct), 1))
+    return ph, f"--w0:{old}%;--w1:{new}%"
+
+
+def pop_class(key: str, value) -> str:
+    return f"sc-pop {_anim(key, value)[2]}"
+
+
+def flash(text: str, icon: str = ":material/check_circle:"):
+    """Thong bao nho SAU thao tac luu. Goi truoc st.rerun(); hien o lan chay ke tiep (show_flash)."""
+    st.session_state.setdefault("_flash", []).append((text, icon))
+
+
+def show_flash():
+    for text, icon in st.session_state.pop("_flash", []):
+        st.toast(text, icon=icon)
 
 
 def style_fig(fig, height=320, legend=True):
@@ -570,6 +722,12 @@ def alert_watcher():
                     st.toast(f"**{e['label']}** — {(e['message'] or '').replace('[SmartCau AI] ', '')[:110]}",
                              icon=":material/groups:" if e["event_type"] == "GROUP_DETECTED" else ":material/notifications:")
             st.session_state["_seen_alerts"] = seen | current
+        try:   # vach mau tren dau moi trang: cung mau voi muc canh bao o Tong quan, Truc ca, bang LED
+            lvl = api_get("/display/state").get("level", "OK")
+        except ApiError:
+            lvl = "OK"
+        stripe = {"WARNING": C["warn"], "ALERT": C["warn"], "CRITICAL": C["danger"]}.get(lvl, "transparent")
+        st.markdown(f"<style>:root{{--sc-level:{stripe}}}</style>", unsafe_allow_html=True)
         if incidents:
             st.markdown(f'<div style="margin-top:10px;padding:8px 10px;border:1px solid #8E2418;background:rgba(142,36,24,.25);'
                         f'color:#F3D9D3;font-size:.8rem">● {len(incidents)} sự cố đang mở</div>', unsafe_allow_html=True)

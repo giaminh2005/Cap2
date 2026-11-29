@@ -9,9 +9,9 @@ tu dong, su co dang mo, trang thai camera. Phan truc tiep tu cap nhat 2 giay.
 import pandas as pd
 import streamlit as st
 
-from common import (C, GENDER_VI, HAS_PLOTLY, STATUS_META, alert_box, badge, bridge_svg, empty, fmt_duration,
-                    fmt_int, fmt_time, insight_list, kpi, kpi_row, page_header, safe_get, section, status_badge,
-                    style_fig, to_local)
+from common import (C, GENDER_VI, HAS_PLOTLY, STATUS_META, alert_box, badge, bridge_svg, count_up, empty, fmt_duration,
+                    fmt_int, fmt_time, insight_list, kpi, kpi_row, page_header, pop_class, safe_get, section,
+                    skeleton, status_badge, style_fig, to_local, tone_style, width_style)
 
 if HAS_PLOTLY:
     import plotly.graph_objects as go
@@ -20,63 +20,101 @@ page_header("Vận hành · Thời gian thực", "Tổng quan",
             "Tình hình Chùa Cầu lúc này, xu hướng vài phút tới và dự báo trong ngày. Phần trực tiếp tự cập nhật mỗi 2 giây.")
 
 
+def _mmss(sec) -> str:
+    sec = int(sec or 0)
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
+TONE_COLOR = {"ok": C["ok"], "warn": C["warn"], "danger": C["danger"]}
+
+
+def guidance(status, count, maximum, warn_at, lv):
+    """Cau huong dan cho nguoi truc, doi theo muc canh bao: (cau chinh, phan nhan manh, dong phu)."""
+    room = max(0, maximum - count)
+    if status == "CRITICAL":
+        return ("Quá tải", "Tạm dừng cho khách lên cầu",
+                f"Vượt sức chứa {maximum} người. Xác nhận xử lý ở trang Trực ca & sự cố."
+                + (f" Thời gian chờ dự kiến {lv['wait_label']}." if lv["wait_label"] else ""))
+    if status in ("WARNING", "ALERT"):
+        return ("Cầu sắp đầy", "Nhắc khách đi chậm",
+                f"Không dừng lại trên cầu. Còn {room} chỗ trước sức chứa {maximum}.")
+    if lv["minutes_to_full"] is not None and lv["minutes_to_full"] <= 5:
+        return ("Sắp đông", "Cân nhắc điều tiết sớm",
+                f"Với tốc độ hiện tại, cầu chạm sức chứa sau khoảng {lv['minutes_to_full']:.0f} phút.")
+    return ("Cầu thông thoáng", "Khách lên cầu bình thường", f"Còn {room} chỗ · cảnh báo Vàng từ {warn_at} người.")
+
+
+def hero(cur, cfg, lv):
+    """So do cau + so nguoi + thanh suc chua + cau huong dan trong CUNG mot khoi, mau theo muc canh bao."""
+    count, maximum, warn_at = cur["current_count"], cfg["alert_threshold"], cfg["warning_threshold"]
+    status = cur["current_status"]
+    tone = STATUS_META.get(status, STATUS_META["OK"])["tone"]
+    tone_cls, tone_css = tone_style("tq_tone", TONE_COLOR.get(tone, C["ok"]))
+    scale = max(maximum * 1.2, count, 1)
+    w_ph, w_css = width_style("tq_w", min(100.0, count / scale * 100))
+    head, strong, hint = guidance(status, count, maximum, warn_at, lv)
+    trend = badge(f"Xu hướng 5 phút: {lv['trend']} ({lv['net_per_min']:+.1f}/phút)".replace(".", ","),
+                  "warn" if lv["trend"] == "tăng" else "ok" if lv["trend"] == "giảm" else "muted")
+    st.markdown(
+        f'<div class="sc-hero {tone_cls}" style="{tone_css}">'
+        f'<div class="viz"><div class="sc-eyebrow">Trên cầu lúc này</div>'
+        f'{bridge_svg(count, maximum, status, lv["in_per_min"], lv["out_per_min"])}</div>'
+        f'<div><div class="sc-eyebrow" style="margin-top:6px">Số người trên cầu</div>'
+        f'<div style="margin-top:8px"><span class="num {pop_class("tq_pop", count)}">{count_up("tq_count", count)}</span>'
+        f'<span class="cap">/ {maximum} người</span></div>'
+        f'<div class="sc-gauge"><div class="fill {w_ph}" style="{w_css}"></div>'
+        f'<div class="mark" style="left:{warn_at / scale * 100:.1f}%"><i>Vàng {warn_at}</i></div>'
+        f'<div class="mark" style="left:{maximum / scale * 100:.1f}%"><i>Sức chứa {maximum}</i></div></div>'
+        f'<div class="guide">{head} · <span>{strong}</span></div><div class="hint">{hint}</div>'
+        f'<div class="badges">{status_badge(status)}{trend}</div></div></div>',
+        unsafe_allow_html=True)
+
+
 @st.fragment(run_every=2)
 def live():
+    ph = st.empty()
+    if not st.session_state.get("_tq_loaded"):          # lan dau: khung cho thay cho man hinh trong
+        ph.markdown(skeleton((("100%", 300), ("100%", 96))), unsafe_allow_html=True)
     cur = safe_get("/stats/current")
     cfg = safe_get("/config")
     lv = safe_get("/insights/live")
+    ph.empty()
     if cur is None or cfg is None or lv is None:
         return
-    count, maximum = cur["current_count"], cfg["alert_threshold"]
-    status = cur["current_status"]
-    tone = STATUS_META.get(status, STATUS_META["OK"])["tone"]
+    st.session_state["_tq_loaded"] = True
+    maximum = cfg["alert_threshold"]
 
-    if status == "CRITICAL":
-        alert_box(f"<b>QUÁ TẢI</b> &nbsp;·&nbsp; {count} người trên cầu, vượt sức chứa {maximum}. "
-                  "Tạm dừng cho khách lên cầu và xác nhận xử lý ở trang Trực ca."
-                  + (f" Thời gian chờ dự kiến: <b>{lv['wait_label']}</b>." if lv["wait_label"] else ""))
-    elif status in ("WARNING", "ALERT"):
-        alert_box(f"<b>CẦU SẮP ĐẦY</b> &nbsp;·&nbsp; {count}/{maximum} người. Nhắc khách đi chậm, không dừng lại trên cầu.", "warn")
-    elif lv["minutes_to_full"] is not None and lv["minutes_to_full"] <= 5:
-        alert_box(f"<b>DỰ BÁO</b> &nbsp;·&nbsp; Với tốc độ hiện tại, cầu sẽ chạm sức chứa sau khoảng "
-                  f"{lv['minutes_to_full']:.0f} phút. Cân nhắc điều tiết sớm.", "warn")
     if not cfg["is_open_now"]:
         alert_box(f"Ngoài giờ hoạt động ({cfg['open_time']}–{cfg['close_time']}). Cảnh báo Vàng tạm không gửi tin nhắn.", "info")
+    hero(cur, cfg, lv)
+    # Do tuoi so lieu: nguoi truc can biet so dang nhin la so moi hay so cu
+    if cur["status_stale"]:
+        last = fmt_time(cur["last_update"], "%H:%M:%S") if cur["last_update"] else None
+        st.markdown(f'<div class="sc-stale">Dữ liệu chưa cập nhật · '
+                    f'{"Lần cuối " + last if last else "chưa nhận được số liệu từ camera chân cầu 1"}</div>',
+                    unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="sc-fresh">Số liệu trực tiếp · cập nhật {fmt_time(cur["last_update"], "%H:%M:%S")}</div>',
+                    unsafe_allow_html=True)
 
-    left, right = st.columns([1.45, 1], gap="large")
-    with left:
-        with st.container(border=True):
-            st.markdown('<div class="sc-eyebrow">Trên cầu lúc này</div>', unsafe_allow_html=True)
-            st.markdown(bridge_svg(count, maximum, status, lv["in_per_min"], lv["out_per_min"]), unsafe_allow_html=True)
-            st.markdown(status_badge(status) + "&nbsp; " +
-                        badge(f"Xu hướng 5 phút: {lv['trend']} ({lv['net_per_min']:+.1f}/phút)".replace(".", ","),
-                              "warn" if lv["trend"] == "tăng" else "ok" if lv["trend"] == "giảm" else "muted"),
-                        unsafe_allow_html=True)
-    with right:
-        to_full = lv["minutes_to_full"]
-        kpi_row([kpi("Đang trên cầu", f"{count}<small> / {maximum}</small>",
-                     f"Vàng từ {cfg['warning_threshold']} · Đỏ khi vượt {maximum} liên tục 15 giây", tone)])
-        kpi_row([
-            kpi("Đầy cầu sau", "–" if to_full is None else f"{to_full:.0f}<small> phút</small>",
-                "nếu giữ tốc độ hiện tại" if to_full is not None else "khách không tăng",
-                "warn" if to_full is not None and to_full <= 10 else ""),
-            kpi("Thời gian chờ", lv["wait_label"] or "Không chờ", "khi cầu đầy",
-                "danger" if lv["wait_label"] else "ok"),
-        ])
-    st.caption(("Chưa nhận được mức cảnh báo từ camera chân cầu 1 trong 30 giây qua." if cur["status_stale"] else
-                f"Cập nhật {fmt_time(cur['last_update'], '%H:%M:%S')}"))
-
+    to_full = lv["minutes_to_full"]
     kpi_row([
-        kpi("Lượt vào cầu hôm nay", fmt_int(cur["entries_today"]),
+        kpi("Đầy cầu sau", "–" if to_full is None else f"{to_full:.0f}<small> phút</small>",
+            "nếu giữ tốc độ hiện tại" if to_full is not None else "khách không tăng",
+            "warn" if to_full is not None and to_full <= 10 else ""),
+        kpi("Thời gian chờ", lv["wait_label"] or "Không chờ", "khi cầu đầy", "danger" if lv["wait_label"] else "ok"),
+        kpi("Sự cố đang mở", count_up("tq_open", cur["open_incidents"] or 0, start_from_zero=False),
+            "cần xác nhận xử lý" if cur["open_incidents"] else "không có sự cố",
+            "danger" if cur["open_incidents"] else "ok"),
+    ])
+    kpi_row([
+        kpi("Lượt vào cầu hôm nay", count_up("tq_entries", cur["entries_today"] or 0),
             f"{'+' if (lv['today_vs_usual'] or 1) >= 1 else ''}{round(((lv['today_vs_usual'] or 1) - 1) * 100)}% so với ngày thường"
             if lv["today_vs_usual"] else "hai camera chân cầu", "primary"),
         kpi("Dự kiến cả ngày", fmt_int((cur["entries_today"] or 0) + (lv["expected_rest_of_day"] or 0))
             if lv["expected_rest_of_day"] is not None else "–",
             f"cao điểm còn lại {lv['expected_peak']['hour']}h" if lv["expected_peak"] else "cần ≥ 1 tuần dữ liệu", "info"),
         kpi("Lượt qua mặt tiền", fmt_int(cur["facade_today"]), "đi ngang, không lên cầu", "info"),
-        kpi("Sự cố đang mở", fmt_int(cur["open_incidents"]),
-            "cần xác nhận xử lý" if cur["open_incidents"] else "không có sự cố",
-            "danger" if cur["open_incidents"] else "ok"),
     ])
 
     c1, c2 = st.columns([2.1, 1], gap="large")
@@ -104,10 +142,12 @@ def live():
         if not incidents:
             empty("Không có sự cố.")
         for i in incidents:
+            state = (f'<span class="sc-badge ok">{i["acked_by"]} đã xác nhận · sau {fmt_duration(i["handle_seconds"])}</span>'
+                     if i["acknowledged"] else
+                     f'<span class="sc-timer">Chưa xử lý · {_mmss(i["duration_seconds"])}</span>')
             st.markdown(f'<div class="sc-item danger"><div class="t">Sự cố #{i["id"]} · cao nhất {i["peak_count"]} người</div>'
-                        f'<div class="m">Từ {fmt_time(i["opened_at"], "%H:%M:%S")} · {fmt_duration(i["duration_seconds"])} · '
-                        f'{"xác nhận bởi " + i["acked_by"] if i["acknowledged"] else "chưa xác nhận"}</div></div>',
-                        unsafe_allow_html=True)
+                        f'<div class="m" style="margin-bottom:6px">Từ {fmt_time(i["opened_at"], "%H:%M:%S")} · '
+                        f'{fmt_duration(i["duration_seconds"])}</div>{state}</div>', unsafe_allow_html=True)
         section("Camera chân cầu")
         for c in safe_get("/bridge/cameras") or []:
             st.markdown(f'<div class="sc-item"><div class="t">Camera {c["camera_id"]}</div><div class="m">' +
