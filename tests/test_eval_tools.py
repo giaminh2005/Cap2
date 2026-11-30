@@ -47,10 +47,10 @@ def test_eval_crossings_uses_camera_settings_and_exports_events(tmp_path, monkey
     capture = Mock()
     capture.isOpened.return_value = True
     capture.get.return_value = 20.0
-    capture.read.side_effect = [(True, frame), (True, frame), (False, None)]
+    capture.read.side_effect = [(True, frame)] * 8 + [(False, None)]
     monkeypatch.setattr(cv2, "VideoCapture", Mock(return_value=capture))
     model = Mock()
-    model.track.side_effect = [result(20), result(50)]
+    model.track.side_effect = [result(20)] + [result(50)] * 7   # o phia cau >= 0,3 giay moi tinh
     create_model = Mock(return_value=model)
     monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=create_model))
     truth = tmp_path / "truth.csv"
@@ -58,7 +58,7 @@ def test_eval_crossings_uses_camera_settings_and_exports_events(tmp_path, monkey
 
     assert ec.main(["--truth", str(truth), *options]) == 0
     create_model.assert_called_once_with(model_name)
-    assert model.track.call_count == 2
+    assert model.track.call_count == 8
     for call in model.track.call_args_list:
         assert call.args[0].shape[1] == width
         assert call.kwargs["classes"] == [0] and call.kwargs["persist"] is True
@@ -67,7 +67,7 @@ def test_eval_crossings_uses_camera_settings_and_exports_events(tmp_path, monkey
     capture.release.assert_called_once()
     with (tmp_path / "truth_ketqua_events.csv").open(encoding="utf-8-sig", newline="") as fp:
         assert list(csv.DictReader(fp)) == [
-            {"video": "clip.mp4", "frame": "1", "second": "0.050", "direction": "in", "track_id": "42"},
+            {"video": "clip.mp4", "frame": "7", "second": "0.350", "direction": "in", "track_id": "42"},
         ]
     report = (tmp_path / "truth_ketqua.md").read_text(encoding="utf-8")
     assert tracker_name in report and "truth_ketqua_events.csv" in report
