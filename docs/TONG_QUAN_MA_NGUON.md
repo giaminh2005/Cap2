@@ -174,12 +174,14 @@ Giao diện: `.streamlit/config.toml` (màu chủ đạo `#7D2318`, nền `#F5F0
 Cap2/
 ├── backend/                      MÁY CHỦ (FastAPI)
 │   ├── main.py                   tạo app, gắn router, mount /led, khởi động luồng nền, /health
-│   ├── database.py               engine SQLAlchemy, get_db, ensure_schema (tự thêm cột mới)
+│   ├── database.py               engine SQLAlchemy (giữ sẵn kết nối khi dùng CSDL online), get_db,
+│   │                             ensure_schema (tự thêm cột và chỉ mục mới)
+│   ├── sqlagg.py                 đếm theo ngày / giờ / 15 phút ngay trong CSDL (GROUP BY) cho báo cáo, dự báo
 │   ├── models.py                 bảng dùng chung: VisitEvent, OccupancySnapshot, OccupancyState, SystemEvent,
 │   │                             SystemConfig, User, AuthToken, AuditLog; get_state, get_config, log_audit
 │   ├── schemas.py                Pydantic đầu vào: VisitEventIn, OccupancyIn, SystemEventIn
 │   ├── security.py               khóa camera, mật khẩu băm, phiên đăng nhập, phân quyền
-│   ├── timeutil.py               giờ Việt Nam ↔ UTC
+│   ├── timeutil.py               giờ Việt Nam ↔ UTC, kiểm tra giờ gửi bù (client_time)
 │   ├── notify.py                 gọi Telegram Bot API: gửi tin HTML, nút bấm, ảnh, tệp PDF, sửa tin tại chỗ
 │   ├── messages.py               nội dung mọi tin Telegram, chia mục (cảnh báo, tình hình, hôm nay, dự báo,
 │   │                             cơ cấu khách, camera, bản tin sáng, báo cáo ngày/tuần)
@@ -222,12 +224,26 @@ Cap2/
 │   ├── demographics_engine.py    bỏ phiếu theo thời gian cho giới tính / tuổi / khu vực
 │   ├── age_gender_estimator.py   nhận diện giới tính/tuổi (InsightFace ONNX mặc định, fallback DeepFace)
 │   ├── region_mapping.py         nhóm chủng tộc DeepFace → nhóm khu vực
+│   ├── person_tracking.py        YOLO + BoT-SORT dùng chung cho camera và công cụ đo (cờ --reid)
+│   ├── outbox.py                 hộp thư chờ: giữ dữ liệu khi mất máy chủ, gửi bù đúng thứ tự
 │   ├── buzzer.py                 trigger_buzzer_signal (còi / đèn ngoài khi Đỏ, tùy chọn)
-│   ├── trackers/smartcau_botsort.yaml  cấu hình BoT-SORT
+│   ├── trackers/smartcau_botsort.yaml       cấu hình BoT-SORT (mặc định)
+│   ├── trackers/smartcau_botsort_reid.yaml  BoT-SORT có ReID (bật bằng --reid)
+│   ├── calibration/              age_calibration.json, gender_threshold.json (nếu đã đo)
+│   ├── outbox/                   cam<ID>.jsonl: dữ liệu chờ gửi bù (không đưa lên GitHub)
 │   ├── models/                   trọng số mô hình tải cục bộ (buffalo_s/genderage.onnx, deepface weights)
 ├── tools/                        CÔNG CỤ
+│   ├── kiem_tra_may.py           kiểm tra 1 lượt trước demo (OpenCV, mô hình, CSDL, backend, camera...)
+│   ├── sua_opencv.py             tự sửa OpenCV 5 / bản headless không mở được cửa sổ
+│   ├── tao_du_lieu_mau.py        nạp dữ liệu mẫu ~1 tháng để thử dự báo, báo cáo (không đụng tài khoản)
 │   ├── kiem_tra_mang.py          kiểm tra kết nối nhiều máy
+│   ├── tim_camera.py             dò số webcam / thử luồng điện thoại
 │   ├── simulate_bridge.py        giả lập khách qua 2 chân cầu
+│   ├── demo_kich_ban.py          kịch bản trình diễn: cầu lên Vàng, Đỏ, sinh sự cố rồi tự hết
+│   ├── do_tre_canh_bao.py        đo độ trễ cảnh báo Đỏ (NFR-01)
+│   ├── migrate_sqlite_to_pg.py   chuyển dữ liệu SQLite cũ sang PostgreSQL / Supabase
+│   ├── ke_vach_video.py          kẻ vạch đếm cho video đo
+│   ├── xem_dem_video.py          xem trực tiếp quá trình đếm trên video đo
 │   ├── google_sheets_sync.py     đồng bộ sang Google Sheets (dùng bởi web và sheets_auto)
 │   ├── eval_counting.py          đo độ chính xác đếm (NFR-02)
 │   ├── eval_demographics.py      đo độ chính xác giới tính / tuổi (FR-09, NFR-08), học hệ số tuổi
@@ -236,7 +252,8 @@ Cap2/
 ├── docs/                         tài liệu hệ thống
 │   ├── database/                 lược đồ CSDL chuẩn hóa (000_initial_schema.sql, 001_proposed_constraints.sql, README.md)
 │   ├── TONG_QUAN_MA_NGUON.md, AI_CAI_THIEN.md, GHI_CHU_GIAO_DIEN.md, CAMERA_NGOAI.md, TRIEN_KHAI_NHIEU_MAY.md, API_CONTRACT.md, PHAN_CONG.md
-├── sample_data/                  sample_day.sql (dữ liệu 1 ngày vận hành chuẩn hóa)
+├── sample_data/                  sample_day.sql (dữ liệu 1 ngày vận hành chuẩn hóa), video đo + vạch (line_*.json),
+│                                 kết quả đo đếm (eval_counting*), tao_long_tieng.py (lồng tiếng video demo Sprint 4)
 ├── requirements.txt, pytest.ini, .streamlit/config.toml, yolov8n.pt, yolov8n-pose.pt
 ```
 
@@ -468,15 +485,17 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | Tệp | Thành phần chính | Ghi chú |
 |---|---|---|
 | `main.py` | `app = FastAPI(...)`, `include_router` cho 10 router, `app.mount("/led", StaticFiles(led_display))`, `ensure_schema()`, `accounts.ensure_default_admin`, `admin.load_telegram_token`, `@startup _start_background_jobs` (gọi `daily_report.start_scheduler()` và `telegram_bot.start()`), `GET /health` | Thêm router mới phải import và `include_router` ở đây |
-| `database.py` | `DATABASE_URL`, `engine`, `SessionLocal`, `Base`, `get_db()`, `ensure_schema()` | `ensure_schema` tự `ALTER TABLE ADD COLUMN` cho cột mới → tệp `.db` cũ vẫn chạy. Không tự đổi kiểu / xóa cột |
+| `database.py` | `DATABASE_URL`, `engine`, `SessionLocal`, `Base`, `get_db()`, `ensure_schema()` | `ensure_schema` tự `ALTER TABLE ADD COLUMN` cho cột mới và tạo chỉ mục mới khai báo trong code → CSDL cũ vẫn chạy. Không tự đổi kiểu / xóa cột. CSDL online: `pool_size=10`, `max_overflow=20`, `pool_recycle=300`, TCP keepalive; `SMARTCAU_DB_PRE_PING=1` để kiểm tra kết nối trước mỗi lần dùng (chậm hơn một chút, đỡ lỗi khi mạng chập chờn) |
+| `sqlagg.py` | `group_counts(db, cột_thời_gian, bộ_lọc, parts=("day", "hour", "q15"), offset, extra)`, `hourly` | CSDL tự đếm (GROUP BY) thay vì tải từng dòng về. SQLite và PostgreSQL; CSDL khác đếm bằng Python, kết quả như nhau |
 | `models.py` | Bảng chung (mục 8), `ROLES`, `get_state` (tạo dòng `occupancy_state` id=1), `get_config` (tạo `system_config` mặc định 20 người, 07:00–21:30), `log_audit` | |
 | `schemas.py` | `VisitEventIn`, `OccupancyIn`, `SystemEventIn` (event_type, count, message, camera_id) | |
 | `security.py` | `API_KEY`, `ADMIN_API_KEY`, `hash_password`, `verify_password`, `require_api_key` (header `X-API-Key`), `Principal`, `current_principal`, `require_roles`, `require_staff`, `require_manager`, `require_admin` | Lỗi 401 / 403 đều xuất phát ở đây |
-| `timeutil.py` | `UTC_OFFSET_HOURS`, `LOCAL_UTC_OFFSET`, `utcnow`, `local_now`, `to_local`, `local_day_range_utc`, `parse_day`, `iso` | CSDL lưu **UTC**; thống kê theo **giờ Việt Nam** |
-| `notify.py` | `telegram_token`, `set_db_token`, `token_source`, `telegram_api(method, **params)` (timeout HTTP = 10 + timeout Telegram), `keyboard`, `_send_telegram`, `deliver`, `deliver_async`, `deliver_document`, `WEB_URL` | Không có người nhận → dùng `TELEGRAM_CHAT_ID` |
-| `messages.py` | `LEVEL`, `bar`, `status_block`, `status_message`, `event_message`, `incident_closed_message`, `today_message`, `morning_message`, `daily_report_message`, `weekly_message`, `WEEKDAY_VI` | Chỉ đọc CSDL; tin dạng HTML (`<b>`, `<i>`, `<code>`); chữ người dùng nhập phải `html.escape` |
-| `telegram_bot.py` | `SEEN`, `HELP`, `running`, `handle_update(upd, send, answer)`, `_loop`, `start` | `handle_update` nhận `send`/`answer` để test không cần mạng |
-| `daily_report.py` | Bảng `DailyReport`, `summary_text`, `_tickets_missing`, `pdf_of`, `_deliver` (gửi + Sheets), `generate`, `_has_data`, `run_due`, `_recipients`, `_once`, `_send_morning`, `weekly_summaries`, `send_weekly`, `start_scheduler` | Thời điểm truyền vào `run_due(db, now_local)` để test được |
+| `timeutil.py` | `UTC_OFFSET_HOURS`, `LOCAL_UTC_OFFSET`, `utcnow`, `local_now`, `to_local`, `local_day_range_utc`, `parse_day`, `MAX_REPLAY_AGE`, `client_time_utc`, `iso` | CSDL lưu **UTC**; thống kê theo **giờ Việt Nam** |
+| `notify.py` | `telegram_token`, `set_db_token`, `token_source`, `telegram_api(method, **params)` (timeout HTTP = 10 + timeout Telegram), `keyboard`, `_send_telegram`, `deliver`, `deliver_async`, `deliver_document`, `_multipart`, `send_photo`, `send_file`, `edit_message` ("not modified" coi là thành công), `deliver_photo`, `WEB_URL` | Không có người nhận → dùng `TELEGRAM_CHAT_ID` |
+| `messages.py` | `LEVEL`, `FOOT`, `WEEKDAY_VI`, `bar`, `num`, `pct_txt`, `_head` (tiêu đề mục), `status_block`, `status_message`, `event_message`, `incident_closed_message`, `today_message`, `forecast_message`, `demographics_message`, `cameras_message`, `morning_message`, `daily_report_message`, `weekly_message` | Chỉ đọc CSDL; tin dạng HTML (`<b>`, `<i>`, `<code>`); chữ người dùng nhập phải `html.escape` |
+| `telegram_bot.py` | `SEEN`, `COMMANDS`, `HELP`, `ALIASES`, `menu_buttons`, `status_buttons`, `parse_date_arg`, `report_pdf`, `_Out`, `_do` (mọi lệnh / nút), `handle_update(upd, send, answer, photo, doc, edit)`, `set_commands`, `_loop`, `start` | `handle_update` nhận các hàm gửi để test không cần mạng |
+| `tele_charts.py` | `today_png`, `week_png`, `demographics_png` (ảnh PNG, cùng bảng màu PDF) | Trả `None` khi chưa có dữ liệu |
+| `daily_report.py` | Bảng `DailyReport`, `summary_text`, `_tickets_missing`, `pdf_of`, `_deliver` (gửi + Sheets), `_send_chart`, `generate`, `_has_data`, `run_due`, `_recipients`, `_once`, `_send_morning`, `weekly_summaries`, `send_weekly`, `start_scheduler` | Thời điểm truyền vào `run_due(db, now_local)` để test được |
 | `sheets_auto.py` | `load_conf`, `sync_now`, `auto_sync_after_report`, `CONF_FILE`, `KEY_FILE`, `SELF_URL` | Không ném lỗi, trả câu tóm tắt |
 | `report_export.py` | `FONT_SETS` (Times New Roman → Liberation Serif → DejaVu Serif → Arial), `WEEKDAY_VI`, `ORG_PARENT`, `ORG_NAME`, `ORG_PLACE`, `SECTIONS`, `PDF_DEFAULTS`, `period_label`, `_until_today`, `report_tables`, `to_excel`, biểu đồ `chart_trend` / `chart_hours_slots` / `chart_demographics` / `chart_tickets` (matplotlib), `_make_doc_class` (lớp `Doc`: `header` + `watermark` logo chìm, `footer` số trang), `_narrative`, `_assessment`, `to_pdf(r, options)`, `_strip_accents` | Dùng chung cho web (Excel / PDF) và báo cáo ngày / tuần tự động. Cần `fpdf2`, `matplotlib`, `Pillow` |
 
@@ -487,10 +506,10 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | `bridge.py` | `BridgeState`, `BridgeCrossing`, `CameraStatus` | `record_crossing`, `heartbeat`, `cameras`, `bridge_state`, `reset_bridge`, `bridge_stats`; `_get_bridge_state`, `_roll_day`, `_state_json`, `_LOCK`, `OFFLINE_AFTER_SEC = 30` |
 | `counting.py` | `FacadePass` | `create_occupancy`, `occupancy_stats`, `current_stats`, `occupancy_history`, `facade_pass`, `facade_stats` |
 | `alerts.py` | `Incident` | `EVENT_LABELS`, `TOPIC_OF`, `ALWAYS_NOTIFY`, `NOTIFY_IN_HOURS`, `buttons`, `_close`, `create_system_event`, `list_system_events`, `list_incidents`, `ack_incident`, `acknowledge`, `close_incident`, `mark_false_alarm` |
-| `demographics.py` | (VisitEvent ở models.py) | `AGE_ORDER`, `ORIGINS`, `create_visit_event`, `list_visit_events` (lọc giới tính / tuổi / nguồn / ngày), `summarize_visits` (bỏ "không xác định" khỏi tỷ lệ), `demographics_summary` |
-| `tickets.py` | `TicketCount` | `_validate`, `_upsert`, `add_ticket_count`, `add_bulk`, `list_tickets`, `delete_ticket`, `reconciliation` (1 ngày, theo giờ), `reconciliation_range` (nhiều ngày, theo ngày), `_rate` |
+| `demographics.py` | (VisitEvent ở models.py) | `AGE_ORDER`, `ORIGINS`, `create_visit_event`, `list_visit_events` (lọc giới tính / tuổi / nguồn / ngày), `visit_groups` (CSDL đếm sẵn theo giờ, giới tính, tuổi, nguồn khách), `summarize_groups` (bỏ "không xác định" khỏi tỷ lệ), `summarize_visits` (từ danh sách hồ sơ), `demographics_summary` |
+| `tickets.py` | `TicketCount` | `_validate`, `_upsert`, `add_ticket_count`, `add_bulk`, `list_tickets`, `delete_ticket`, `reconciliation` (1 ngày, theo giờ), `reconcile_days` (nhiều ngày chỉ 2 truy vấn), `_reconcile`, `reconciliation_range` (nhiều ngày, theo ngày), `_rate` |
 | `reports.py` | — | `HANDLE_TARGET_SEC = 180`, `TIME_SLOTS`, `PERIODS`, `MAX_CUSTOM_DAYS`, `period_range`, `report_summary` (trả thêm `by_month`, `tickets`, `capacity`, `previous`), `heatmap`, `list_daily`, `daily_pdf`, `resend_daily`, `weekly_pdf`, `send_weekly_now` |
-| `insights.py` | — | `WEEKS = 8`, `TREND_MIN = 5`, `_crossings_between`, `_hourly_profile` (nhớ kết quả theo ngày + số lượt cũ, `_PROFILE_CACHE`), `wait_bucket`, `wait_bucket_en`, `wait_now` (phần nhẹ: tốc độ 5 phút, dự kiến đầy, thời gian chờ — đếm bằng `COUNT`), `live` (= `wait_now` + dự báo), `summary` |
+| `insights.py` | — | `WEEKS = 8`, `TREND_MIN = 5`, `_crossings_between`, `_hourly_in` ([24] lượt vào theo giờ, CSDL tự đếm), `_hourly_profile` (1 truy vấn cho 8 tuần; nhớ kết quả theo ngày + số lượt cũ, `_PROFILE_CACHE`), `staffing_windows`, `staffing_text`, `wait_bucket`, `wait_bucket_en`, `wait_now` (phần nhẹ: tốc độ 5 phút, dự kiến đầy, thời gian chờ — đếm bằng `COUNT`), `live` (= `wait_now` + dự báo), `summary` |
 | `admin.py` | `Recipient` | `CHANNELS`, `RETENTION_MIN_DAYS`, `TOPICS`, `PRESETS`, `_topics_of`, `active_recipients`, `is_open_now`, `read_config`, `update_config`, `recipient_topics`, CRUD người nhận, `test_recipient`, `privacy_summary`, `purge`, `load_telegram_token`, `telegram_status`, `set_telegram_token` (kiểm tra `getMe`), `clear_telegram_token`, `telegram_chats` |
 | `display.py` | — | `display_state` (`STALE_SEC = 30`; dùng `insights.wait_now`, không tính dự báo, vì bảng LED gọi mỗi giây) |
 
@@ -507,7 +526,7 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | Tệp | Nội dung |
 |---|---|
 | `app.py` | `set_page_config`; chưa đăng nhập → `st.navigation([login_page], position="hidden")` và ẩn thanh bên; `must_change_password` → trang đổi mật khẩu; `PAGES` + vai trò; `st.logo`; thanh bên: tên, vai trò, "Đã kết nối / Mất kết nối máy chủ" (`api_is_up`), Mật khẩu, Đăng xuất, `alert_watcher()` |
-| `common.py` | `API_BASE`, `public_api_base`, bảng màu `C`, `COLORS`, `SERIES`, `GENDER_VI`, `ORIGIN_VI`, `AGE_ORDER`, `ROLE_VI`, `STATUS_META`; CSS `_THEME_CSS` (đã bỏ dòng trống — **dòng trống trong `<style>` làm CSS hiện ra thành chữ**); `apply_theme`, `page_header`, `section`, `kpi`, `kpi_row`, `badge`, `status_badge`, `note`, `alert_box`, `empty`, `style_fig`; thời gian `utc_offset_hours`, `to_local`, `fmt_time`, `fmt_duration`, `fmt_mmss`, `local_now`, `local_today`; API `ApiError`, `_headers`, `_call`, `api_get`, `api_get_bytes`, `api_post`, `api_put`, `api_delete`, `safe_get` (lỗi thì hiện hộp đỏ, trả None), `api_is_up`; phiên `current_user`, `has_role`, `restore_session`, `login_page`, `change_password_form`, `logout`; `bridge_svg`, `insight_list`, `alert_watcher` |
+| `common.py` | `API_BASE`, `public_api_base`, bảng màu `C`, `COLORS`, `SERIES`, `GENDER_VI`, `ORIGIN_VI`, `AGE_ORDER`, `ROLE_VI`, `STATUS_META`; CSS `_THEME_CSS` (đã bỏ dòng trống — **dòng trống trong `<style>` làm CSS hiện ra thành chữ**); `apply_theme`, `page_header`, `section`, `kpi`, `kpi_row`, `badge`, `status_badge`, `note`, `alert_box`, `empty`, `style_fig`; thời gian `utc_offset_hours`, `to_local`, `fmt_time`, `fmt_duration`, `fmt_mmss`, `local_now`, `local_today`; API `ApiError`, `_headers`, `_call`, `api_get`, `api_get_bytes`, `api_post`, `api_put`, `api_delete`, `safe_get` (lỗi thì hiện hộp đỏ, trả None), `get_many` (gọi nhiều API song song, dùng ở Tổng quan), `cached_get` (nhớ 30 giây, dùng cho báo cáo / thống kê theo khoảng ngày), `_HTTP` (giữ kết nối tới backend), `api_is_up`; phiên `current_user`, `has_role`, `restore_session`, `login_page`, `change_password_form`, `logout`; `bridge_svg`, `insight_list`, `alert_watcher` |
 | `views/tong_quan.py` | Mục 5.9 |
 | `views/truc_ca.py` | Mục 5.5 |
 | `views/bang_led.py` | 2 iframe LED (`?dau=1`, `?dau=2`), chọn Song song / Đầu cầu 1 / Đầu cầu 2, nút toàn màn hình / debug; `_iframe` = `st.iframe` hoặc `components.iframe` |
@@ -544,13 +563,19 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 ### 6.6 tools/
 | Tệp | Chạy | Làm gì |
 |---|---|---|
-| `kiem_tra_may.py` | `python tools/kiem_tra_may.py [--api URL] [--camera 0] [--fix] [--no-origin]` | Kiểm tra trước demo: Python, OpenCV, YOLO, InsightFace + hiệu chỉnh tuổi, DeepFace, backend `/health`, camera đang gửi, web, mở thử camera, vạch kẻ, dữ liệu chờ gửi bù; in cách sửa; mã thoát 1 nếu còn lỗi |
+| `kiem_tra_may.py` | `python tools/kiem_tra_may.py [--api URL] [--camera 0] [--fix] [--no-origin]` | Kiểm tra trước demo: Python, OpenCV, YOLO, InsightFace + hiệu chỉnh tuổi, DeepFace, **CSDL (độ trễ mỗi truy vấn qua mạng, cảnh báo khi > 60 ms)**, backend `/health`, camera đang gửi, web, mở thử camera, vạch kẻ, dữ liệu chờ gửi bù; in cách sửa; mã thoát 1 nếu còn lỗi |
 | `sua_opencv.py` | `python tools/sua_opencv.py [--check]` | Gỡ 4 gói OpenCV, cài lại `opencv-python>=4.9,<5`, mở thử cửa sổ |
 | `kiem_tra_mang.py` | `python tools/kiem_tra_mang.py [http://IP:8000]` | `lan_ips`, `port_open`, `server_mode`, `client_mode` |
 | `tim_camera.py` | `python tools/tim_camera.py [phone:<IP> \| droidcam:<IP> \| rtsp://...]` | Dò webcam số 0–5 hoặc thử 1 luồng điện thoại; in độ phân giải, khung/giây, lệnh chạy; lưu ảnh thử vào `tools/anh_camera/` |
 | `simulate_bridge.py` | `python tools/simulate_bridge.py` | Gửi kịch bản vào / ra (`SCENARIO`) tới `/bridge/crossing` |
 | `google_sheets_sync.py` | gọi từ web / `sheets_auto` (hoặc `python tools/google_sheets_sync.py`) | `sync_all(api_base, sheet_id, creds_path)` |
 | `eval_counting.py` | xem `docs/AI_CAI_THIEN.md` | `count_crossings`, `count_presence`, `error_pct`, `write_report` |
+| `tao_du_lieu_mau.py` | `python tools/tao_du_lieu_mau.py [--ngay 30] [--ghi] [--hom-nay] [--xoa]` | Nạp dữ liệu giả lập N ngày gần nhất vào CSDL trong `.env`: lượt vào / ra, hồ sơ khách, số người theo phút, mặt tiền, cảnh báo + sự cố, số vé. Mặc định chỉ xem trước. Bỏ qua ngày đã có dữ liệu thật. Không đụng tài khoản, nhật ký, người nhận, cấu hình, số người trên cầu hôm nay. Dấu nhận biết: `track_id ≥ 900000000`, ghi chú "Dữ liệu mẫu", `entered_by = du_lieu_mau`; `--xoa` gỡ sạch |
+| `demo_kich_ban.py` | `python tools/demo_kich_ban.py [--giu-do 90] [--khong-ha] [--nhanh] [--ha]` | Trình diễn không cần camera: gửi lượt qua vạch, mức cảnh báo, nhịp tim, `CRITICAL_ALERT` / `CRITICAL_CLEARED` để cầu lên Vàng, Đỏ, sinh sự cố rồi tự hết. Ghi dữ liệu thật, nên dùng CSDL thử |
+| `do_tre_canh_bao.py` | `python tools/do_tre_canh_bao.py --trials 20 --out do_tre_canh_bao.csv` | Đo độ trễ cảnh báo Đỏ (NFR-01): thời gian từ lúc quá tải đến lúc API có sự kiện và lúc người đo thấy tin |
+| `migrate_sqlite_to_pg.py` | `python tools/migrate_sqlite_to_pg.py` | Chép toàn bộ `backend/smartcau.db` sang PostgreSQL trong `.env` theo thứ tự khóa ngoại; chỉ chèn, không xóa dữ liệu cũ |
+| `ke_vach_video.py` | `python tools/ke_vach_video.py <video> --out sample_data/line_x.json [--at 5]` · `--check <json>` | Kẻ vạch đếm cho video đo (cùng định dạng `line_cam*.json`) |
+| `xem_dem_video.py` | `python tools/xem_dem_video.py <video> --line <json> [--model] [--conf]` | Xem trực tiếp đếm qua vạch trên video đo (cùng thuật toán `eval_counting.py`) |
 | `eval_demographics.py` | xem `docs/AI_CAI_THIEN.md` | `load_fairface`, `load_utkface`, `evaluate`, `fit_age_calibration`, `deepface_predictor`, `reject_table` / `choose_gender_threshold` / `save_gender_threshold` (`--save-gender-threshold`, `--gender-threshold-from`) |
 
 ---
@@ -602,7 +627,7 @@ Tài liệu tương tác: `http://<IP>:8000/docs`.
 
 ## 8. Cơ sở dữ liệu
 
-SQLite `backend/smartcau.db`. Thời gian lưu **UTC** (trừ `bridge_crossings.local_time` lưu giờ Việt Nam).
+SQLite `backend/smartcau.db` hoặc PostgreSQL (Supabase) đặt trong `.env` (`SMARTCAU_DATABASE_URL`). Thời gian lưu **UTC** (trừ `bridge_crossings.local_time` lưu giờ Việt Nam).
 
 | Bảng | Định nghĩa ở | Cột chính | Ghi bởi |
 |---|---|---|---|
@@ -623,7 +648,15 @@ SQLite `backend/smartcau.db`. Thời gian lưu **UTC** (trừ `bridge_crossings.
 | `auth_tokens` | models.py::AuthToken | token, user_id, created_at, expires_at | accounts.py |
 | `audit_log` | models.py::AuditLog | timestamp, username, action, detail | log_audit |
 
-**Thêm cột mới:** khai báo `Column(...)` trong lớp → khởi động backend → `ensure_schema` tự thêm. Không cần xóa tệp `.db`.
+**Thêm cột mới:** khai báo `Column(...)` trong lớp → khởi động backend → `ensure_schema` tự thêm. Không cần xóa tệp `.db`. Chỉ mục mới khai báo trong code (vd `ix_bridge_crossings_dir_ts`, `ix_bridge_crossings_dir_local`) cũng được tạo bổ sung lúc khởi động.
+
+**CSDL online (Supabase) và tốc độ:** mỗi truy vấn phải đi qua mạng (thường 30–250 ms tùy vùng đặt máy chủ Supabase). Code đã làm:
+- Báo cáo, thống kê, dự báo, biểu đồ nhiệt, đối chiếu vé, cơ cấu khách **để CSDL tự đếm** (`backend/sqlagg.py`, GROUP BY) thay vì tải từng dòng về. Ví dụ báo cáo tháng: 69 → 13 truy vấn, tải vài KB thay vì ~100.000 dòng; `/bridge/stats`: 1,3 giây → 0,09 giây (đo trên 30 ngày dữ liệu mẫu, trễ giả lập 50 ms/truy vấn).
+- Đối chiếu vé nhiều ngày: 2 truy vấn cho cả khoảng (`tickets.reconcile_days`), trước đây 2 truy vấn mỗi ngày.
+- Giữ sẵn kết nối (`database.py`), web giữ kết nối tới backend (`common._HTTP`), Tổng quan gọi 6 API song song (`common.get_many`), trang báo cáo nhớ kết quả 30 giây (`common.cached_get`).
+- Đo độ trễ: `python tools/kiem_tra_may.py` (dòng "Cơ sở dữ liệu"). Trên 60 ms/truy vấn: nên tạo dự án Supabase ở vùng **Southeast Asia (Singapore)** rồi chuyển dữ liệu sang.
+
+**Dữ liệu mẫu ~1 tháng (để thử Dự báo, Báo cáo, Telegram):** `python tools/tao_du_lieu_mau.py --ghi --hom-nay` (mục 6.6). Gỡ: `python tools/tao_du_lieu_mau.py --xoa`.
 
 **Lược đồ SQL và Dữ liệu mẫu:**
 - Lược đồ toàn bộ 16 bảng được lưu tại [`docs/database/000_initial_schema.sql`](database/000_initial_schema.sql).
@@ -681,6 +714,8 @@ SQLite `backend/smartcau.db`. Thời gian lưu **UTC** (trừ `bridge_crossings.
 | Đăng xuất còn sót menu | `frontend/app.py` (khối chưa đăng nhập dùng `st.navigation(..., position="hidden")`) |
 | Trang không có trong menu / sai quyền | `frontend/app.py::PAGES` và `backend/security.py` |
 | Hộp đỏ "Không kết nối được máy chủ" | `common._call` / `safe_get`; backend chưa chạy hoặc sai `SMARTCAU_API` |
+| Web tải chậm khi dùng CSDL online | Chạy `python tools/kiem_tra_may.py`, xem dòng "Cơ sở dữ liệu" (ms / truy vấn). Code liên quan: `backend/database.py` (giữ kết nối), `backend/sqlagg.py` (CSDL tự đếm), `common.get_many` / `cached_get`. Mục 8 |
+| Dự báo trống "Cần ít nhất một tuần dữ liệu" | Chưa có dữ liệu cùng thứ tuần trước: nạp dữ liệu mẫu `tools/tao_du_lieu_mau.py --ghi --hom-nay` |
 | `use_container_width` deprecated | Dùng `width="stretch"` |
 | Lỗi trên một trang cụ thể | Tệp `frontend/views/<trang>.py` (bảng mục 5.19), API ở mục 7 |
 | Tải PDF lỗi / PDF mất dấu / sai font | `backend/report_export.py::to_pdf`, `FONT_SETS`, biến `SMARTCAU_FONT` (+ `SMARTCAU_FONT_BOLD`) |
@@ -743,7 +778,7 @@ SQLite `backend/smartcau.db`. Thời gian lưu **UTC** (trừ `bridge_crossings.
 
 ## 11. Kiểm thử
 
-Chạy: `pytest -q` (71 test). `tests/test_api.py` dùng CSDL trong bộ nhớ và thay `notify.deliver*` bằng hàm ghi vào danh sách `SENT` / `DOCS` (không gửi Telegram thật).
+Chạy: `pytest -q` (101 test). `tests/test_api.py` dùng CSDL trong bộ nhớ và thay `notify.deliver*` bằng hàm ghi vào danh sách `SENT` / `DOCS` (không gửi Telegram thật).
 
 | Tệp test | Kiểm tra |
 |---|---|
@@ -753,4 +788,7 @@ Chạy: `pytest -q` (71 test). `tests/test_api.py` dùng CSDL trong bộ nhớ v
 | `tests/test_group_facade.py` | Đoàn khách, lượt mặt tiền |
 | `tests/test_visitor_profiler.py` | Lưu hồ sơ khi vào cầu, "Không xác định" sau 5 giây, nhãn hiển thị, cổng chất lượng mặt |
 | `tests/test_eval_tools.py` | Công cụ đo độ chính xác |
+| `tests/test_du_lieu_mau.py` | Đếm theo nhóm trong CSDL khớp với đếm bằng Python; nạp mẫu bỏ qua ngày có dữ liệu thật, không nạp trùng, `--xoa` chỉ gỡ dữ liệu mẫu (giữ lượt thật, tài khoản); hôm nay chỉ nạp đến giờ hiện tại, không để sự cố mở |
+| `tests/test_outbox.py` | Hộp thư chờ: giữ khi mất máy chủ, gửi bù đúng thứ tự kèm `client_time`, bỏ bản tin bị từ chối |
+| `tests/test_insight_face.py` | Cắt mặt đúng chuẩn genderage của InsightFace (không cần tệp mô hình) |
 | `tests/test_face_align.py` | Cắt mặt theo keypoint, bỏ bước tìm mặt, lật ảnh khi chưa chắc, trọng số phiếu, dừng ước lượng chủng tộc khi đủ |

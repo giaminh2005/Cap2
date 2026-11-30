@@ -48,6 +48,8 @@ CREATE INDEX IF NOT EXISTS ix_bridge_crossings_id ON bridge_crossings (id);
 CREATE INDEX IF NOT EXISTS ix_bridge_crossings_local_time ON bridge_crossings (local_time);
 CREATE INDEX IF NOT EXISTS ix_bridge_crossings_camera_id ON bridge_crossings (camera_id);
 CREATE INDEX IF NOT EXISTS ix_bridge_crossings_direction ON bridge_crossings (direction);
+CREATE INDEX IF NOT EXISTS ix_bridge_crossings_dir_local ON bridge_crossings (direction, local_time);
+CREATE INDEX IF NOT EXISTS ix_bridge_crossings_dir_ts ON bridge_crossings (direction, timestamp);
 CREATE TABLE IF NOT EXISTS occupancy_state (
   id            INTEGER PRIMARY KEY,
   current_count INTEGER DEFAULT 0

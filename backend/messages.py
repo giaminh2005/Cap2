@@ -162,12 +162,11 @@ def incident_closed_message(db, inc, reason: str, by: str) -> str:
 
 
 def _today_demographics(db):
-    from .models import VisitEvent
-    from .routers.demographics import summarize_visits
+    from .routers.demographics import summarize_groups, visit_groups
     from .timeutil import local_day_range_utc
     now = local_now()
     s, e = local_day_range_utc(now, now)
-    return summarize_visits(db.query(VisitEvent).filter(VisitEvent.timestamp >= s, VisitEvent.timestamp < e).all())
+    return summarize_groups(visit_groups(db, s, e))
 
 
 def _dem_lines(dem: dict) -> list:
@@ -264,12 +263,11 @@ def demographics_message(db, days: int = 1) -> str:
         dem = _today_demographics(db)
         title = "👥 <b>CƠ CẤU KHÁCH HÔM NAY</b>"
     else:
-        from .models import VisitEvent
-        from .routers.demographics import summarize_visits
+        from .routers.demographics import summarize_groups, visit_groups
         from .timeutil import local_day_range_utc
         now = local_now()
         s, e = local_day_range_utc(now - timedelta(days=days - 1), now)
-        dem = summarize_visits(db.query(VisitEvent).filter(VisitEvent.timestamp >= s, VisitEvent.timestamp < e).all())
+        dem = summarize_groups(visit_groups(db, s, e))
         title = f"👥 <b>CƠ CẤU KHÁCH {days} NGÀY QUA</b>"
     body = _dem_lines(dem) or ["Chưa có khách nào được nhận diện."]
     return "\n".join([title, ""] + body + ["", "<i>Ước lượng bằng AI, không lưu ảnh khuôn mặt.</i>"])

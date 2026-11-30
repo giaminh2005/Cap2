@@ -15,7 +15,7 @@ import streamlit as st
 from backend.report_export import (ORG_NAME, ORG_PARENT, PDF_DEFAULTS, SECTIONS, period_label, report_tables, to_excel,
                                    to_pdf)
 from common import (C, HAS_PLOTLY, ApiError, current_user, insight_list, api_get_bytes, api_post, empty, fmt_duration,
-                    fmt_int, fmt_pct, fmt_time, has_role, kpi, kpi_row, local_now, local_today, page_header, safe_get, section,
+                    fmt_int, fmt_pct, fmt_time, has_role, kpi, kpi_row, local_now, local_today, page_header, cached_get, safe_get, section,
                     style_fig)
 
 if HAS_PLOTLY:
@@ -66,7 +66,7 @@ with c2:
         params.update(date_from=rng[0].isoformat(), date_to=rng[1].isoformat())
 day = date.fromisoformat(params.get("date") or params.get("date_to"))
 
-r = safe_get("/reports/summary", params)
+r = cached_get("/reports/summary", params)
 if r is None:
     st.stop()
 
@@ -194,7 +194,7 @@ if HAS_PLOTLY:
     section("Biểu đồ nhiệt theo giờ và thứ", "trung bình lượt vào mỗi ngày")
     weeks = st.select_slider("Khoảng thời gian", options=[4, 8, 12, 26, 52], value=8,
                              format_func=lambda w: f"{w} tuần gần nhất", label_visibility="collapsed")
-    hm = safe_get("/reports/heatmap", {"date_from": (day - timedelta(days=7 * weeks - 1)).isoformat(),
+    hm = cached_get("/reports/heatmap", {"date_from": (day - timedelta(days=7 * weeks - 1)).isoformat(),
                                         "date_to": day.isoformat()})
     if hm:
         hours = list(range(6, 24))

@@ -46,6 +46,8 @@ DROP TABLE bridge_crossings; ALTER TABLE bridge_crossings_new RENAME TO bridge_c
 CREATE INDEX ix_bridge_crossings_local_time ON bridge_crossings (local_time);
 CREATE INDEX ix_bridge_crossings_camera_id ON bridge_crossings (camera_id);
 CREATE INDEX ix_bridge_crossings_direction ON bridge_crossings (direction);
+CREATE INDEX ix_bridge_crossings_dir_local ON bridge_crossings (direction, local_time);
+CREATE INDEX ix_bridge_crossings_dir_ts ON bridge_crossings (direction, timestamp);
 
 -- 5. Tách loại tin của người nhận thành bảng liên kết (thay cột topics dạng chuỗi nhiều giá trị)
 CREATE TABLE recipient_topics (

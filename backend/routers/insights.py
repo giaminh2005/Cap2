@@ -35,6 +35,15 @@ def _crossings_between(db, start_loc: datetime, end_loc: datetime, direction: st
         BridgeCrossing.local_time < end_loc).all()]
 
 
+def _hourly_in(db, start_loc: datetime, end_loc: datetime):
+    """[24] luot vao theo gio trong [start_loc, end_loc) (gio dia phuong), CSDL tu dem."""
+    from ..sqlagg import hourly
+    from .bridge import BridgeCrossing
+    return hourly(db, BridgeCrossing.local_time, [BridgeCrossing.direction == "in",
+                                                  BridgeCrossing.local_time >= start_loc,
+                                                  BridgeCrossing.local_time < end_loc])
+
+
 _PROFILE_CACHE = {}   # (ngay, so luot cu) -> (profile, days): du lieu cac tuan truoc khong doi trong ngay
 
 
@@ -51,15 +60,19 @@ def _hourly_profile(db, now: datetime):
     key = (day0.date(), n_old)
     if key in _PROFILE_CACHE:
         return _PROFILE_CACHE[key]
+    # 1 truy van cho ca WEEKS tuan (CSDL tu dem theo ngay + gio), roi chi lay cac ngay cung thu
+    from ..sqlagg import group_counts
+    want = {(day0 - timedelta(days=7 * w)).strftime("%Y-%m-%d") for w in range(1, WEEKS + 1)}
     totals = [0] * 24
-    days = 0
-    for w in range(1, WEEKS + 1):
-        d = (now - timedelta(days=7 * w)).replace(hour=0, minute=0, second=0, microsecond=0)
-        rows = _crossings_between(db, d, d + timedelta(days=1), "in")
-        if rows:
-            days += 1
-            for t in rows:
-                totals[t.hour] += 1
+    seen = set()
+    for d, h, n in group_counts(db, BridgeCrossing.local_time,
+                                [BridgeCrossing.direction == "in",
+                                 BridgeCrossing.local_time >= day0 - timedelta(days=7 * WEEKS),
+                                 BridgeCrossing.local_time < day0], parts=("day", "hour")):
+        if d in want and n:
+            seen.add(d)
+            totals[int(h)] += n
+    days = len(seen)
     res = ([round(v / days, 1) for v in totals] if days else None, days)
     _PROFILE_CACHE.clear()
     _PROFILE_CACHE[key] = res
@@ -118,13 +131,9 @@ def live(db: Session = Depends(get_db)):
     trend, minutes_to_full, wait = w["trend"], w["minutes_to_full"], w["wait"]
 
     day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    today = [0] * 24
-    for t in _crossings_between(db, day0, now + timedelta(seconds=1), "in"):
-        today[t.hour] += 1
+    today = _hourly_in(db, day0, now + timedelta(seconds=1))
     lw0 = day0 - timedelta(days=7)
-    last_week = [0] * 24                      # cung thu tuan truoc, ca ngay (so sanh tren bieu do)
-    for t in _crossings_between(db, lw0, lw0 + timedelta(days=1), "in"):
-        last_week[t.hour] += 1
+    last_week = _hourly_in(db, lw0, lw0 + timedelta(days=1))   # cung thu tuan truoc, ca ngay (so tren bieu do)
     has_last_week = any(last_week)
     profile, days = _hourly_profile(db, now)
     forecast = []
@@ -206,18 +215,18 @@ def summary(db: Session = Depends(get_db)):
     day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
     items = []
 
-    today_in = _crossings_between(db, day0, now + timedelta(seconds=1), "in")
+    n_today = sum(_hourly_in(db, day0, now + timedelta(seconds=1)))
     lw0 = day0 - timedelta(days=7)
-    lw_same = _crossings_between(db, lw0, lw0 + (now - day0), "in")
-    ch = _pct_change(len(today_in), len(lw_same))
-    if today_in or lw_same:
+    n_lw = sum(_hourly_in(db, lw0, lw0 + (now - day0)))
+    ch = _pct_change(n_today, n_lw)
+    if n_today or n_lw:
         if ch is None:
             items.append({"tone": "info", "title": "Lượt khách hôm nay",
-                          "text": f"{len(today_in)} lượt vào cầu tính đến {now:%H:%M}. Chưa có dữ liệu cùng kỳ tuần trước để so sánh."})
+                          "text": f"{n_today} lượt vào cầu tính đến {now:%H:%M}. Chưa có dữ liệu cùng kỳ tuần trước để so sánh."})
         else:
             items.append({"tone": "up" if ch >= 0 else "down", "title": "So với tuần trước",
-                          "text": f"{len(today_in)} lượt vào tính đến {now:%H:%M}, "
-                                  f"{'nhiều' if ch >= 0 else 'ít'} hơn {abs(ch)}% so với cùng giờ {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'][now.weekday()]} tuần trước ({len(lw_same)} lượt)."})
+                          "text": f"{n_today} lượt vào tính đến {now:%H:%M}, "
+                                  f"{'nhiều' if ch >= 0 else 'ít'} hơn {abs(ch)}% so với cùng giờ {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'][now.weekday()]} tuần trước ({n_lw} lượt)."})
 
     lv = live(db)
     if lv["expected_peak"] and lv["expected_peak"]["entries"] >= 1:
@@ -234,15 +243,20 @@ def summary(db: Session = Depends(get_db)):
                               f"sức chứa sau khoảng {lv['minutes_to_full']:.0f} phút."})
 
     s_utc, e_utc = local_day_range_utc(now - timedelta(days=6), now)
-    visits = db.query(VisitEvent.origin, VisitEvent.timestamp).filter(
-        VisitEvent.timestamp >= s_utc, VisitEvent.timestamp < e_utc, VisitEvent.origin.isnot(None)).all()
-    if len(visits) >= 20:
-        t_s, t_e = local_day_range_utc(now, now)
-        today_v = [o for o, ts in visits if t_s <= ts < t_e]
-        week_share = sum(1 for o, _ in visits if o == "Nuoc ngoai") / len(visits) * 100
+    from ..sqlagg import group_counts
+    from ..timeutil import LOCAL_UTC_OFFSET
+    origin_days = group_counts(db, VisitEvent.timestamp,
+                               [VisitEvent.timestamp >= s_utc, VisitEvent.timestamp < e_utc,
+                                VisitEvent.origin.isnot(None)],
+                               parts=("day",), offset=LOCAL_UTC_OFFSET, extra=(VisitEvent.origin,))
+    n_visits = sum(n for _, _, n in origin_days)
+    if n_visits >= 20:
+        today_s = now.strftime("%Y-%m-%d")
+        n_today_v = sum(n for d, _, n in origin_days if d == today_s)
+        week_share = sum(n for _, o, n in origin_days if o == "Nuoc ngoai") / n_visits * 100
         text = f"Khách quốc tế (ước lượng) chiếm {week_share:.0f}% lượt khách 7 ngày qua"
-        if len(today_v) >= 10:
-            today_share = sum(1 for o in today_v if o == "Nuoc ngoai") / len(today_v) * 100
+        if n_today_v >= 10:
+            today_share = sum(n for d, o, n in origin_days if d == today_s and o == "Nuoc ngoai") / n_today_v * 100
             text += f"; hôm nay {today_share:.0f}%"
         items.append({"tone": "info", "title": "Cơ cấu khách", "text": text + "."})
 
@@ -255,12 +269,12 @@ def summary(db: Session = Depends(get_db)):
         if slow or unacked:
             text += f" {len(slow)} sự cố xử lý chậm hơn 3 phút, {len(unacked)} chưa được xác nhận."
         items.append({"tone": "warn", "title": "Sự cố", "text": text})
-    elif inc_week == 0 and today_in:
+    elif inc_week == 0 and n_today:
         items.append({"tone": "up", "title": "An toàn", "text": "Không có sự cố quá tải nào trong 7 ngày qua."})
 
     facade = db.query(FacadePass).filter(FacadePass.timestamp >= local_day_range_utc(now, now)[0]).count()
-    if facade and today_in:
-        conv = len(today_in) / (len(today_in) + facade) * 100
+    if facade and n_today:
+        conv = n_today / (n_today + facade) * 100
         items.append({"tone": "info", "title": "Mặt tiền và lên cầu",
                       "text": f"{facade} lượt đi ngang mặt tiền hôm nay; {conv:.0f}% người đến khu vực cầu đã lên cầu."})
     if not items:

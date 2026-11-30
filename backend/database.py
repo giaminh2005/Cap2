@@ -21,8 +21,15 @@ _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _DEFAULT_DB = f"sqlite:///{os.path.join(_THIS_DIR, 'smartcau.db')}"
 DATABASE_URL = os.environ.get("SMARTCAU_DATABASE_URL", _DEFAULT_DB)
 
-_connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=_connect_args)
+if DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    # CSDL online (Supabase): giu san ket noi de khoi mo lai (moi lan mo mat vai tram ms),
+    # thay ket noi cu truoc khi may chu Supabase tu cat, giu ket noi song bang TCP keepalive.
+    _pg_args = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10,
+                "keepalives_count": 3} if DATABASE_URL.startswith(("postgresql", "postgres")) else {}
+    engine = create_engine(DATABASE_URL, connect_args=_pg_args, pool_size=10, max_overflow=20,
+                           pool_recycle=300, pool_pre_ping=os.environ.get("SMARTCAU_DB_PRE_PING") == "1")
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 Base = declarative_base()
 
@@ -58,3 +65,15 @@ def ensure_schema(bind=None):
                     continue
                 coltype = col.type.compile(dialect=bind.dialect)
                 conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {coltype}'))
+    # Chi muc moi them vao code (create_all khong tao cho bang DA CO) -> tao bo sung, bang lon chi mat vai giay
+    insp = inspect(bind)
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        have = {i["name"] for i in insp.get_indexes(table.name)}
+        for idx in table.indexes:
+            if idx.name and idx.name not in have:
+                try:
+                    idx.create(bind=bind, checkfirst=True)
+                except Exception as e:   # khong tao duoc chi muc thi van chay binh thuong, chi cham hon
+                    print(f"[database] Không tạo được chỉ mục {idx.name}: {e}")

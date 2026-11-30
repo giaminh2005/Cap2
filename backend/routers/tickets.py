@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from ..database import Base, get_db
 from ..models import log_audit
 from ..security import Principal, require_staff
-from ..timeutil import iso, local_day_range_utc, local_now, parse_day, to_local
+from ..timeutil import iso, local_day_range_utc, local_now, parse_day
 
 router = APIRouter(prefix="/tickets", tags=["F4 - Doi chieu ve"])
 
@@ -121,20 +121,41 @@ def _rate(entries, tickets):
 
 @router.get("/reconciliation")
 def reconciliation(date: str = "", db: Session = Depends(get_db)):
-    from .bridge import BridgeCrossing
     try:
         day = parse_day(date) if date else local_now()
     except ValueError:
         raise HTTPException(status_code=400, detail="Ngày phải có dạng YYYY-MM-DD.")
     day_s = day.strftime("%Y-%m-%d")
-    start, end = local_day_range_utc(day, day)
-    entries_by_hour = {}
-    for (ts,) in db.query(BridgeCrossing.timestamp).filter(
-            BridgeCrossing.direction == "in", BridgeCrossing.timestamp >= start,
-            BridgeCrossing.timestamp < end).all():
-        h = to_local(ts).hour
-        entries_by_hour[h] = entries_by_hour.get(h, 0) + 1
-    tickets = db.query(TicketCount).filter(TicketCount.date == day_s).all()
+    return reconcile_days(db, day, day)[day_s]
+
+
+def reconcile_days(db, start_day, end_day) -> dict:
+    """Doi chieu MOI NGAY trong [start_day, end_day] chi bang 2 truy van (luot vao theo ngay+gio, so ve)
+    thay vi 2 truy van cho tung ngay. Tra ve {YYYY-MM-DD: ket qua nhu /tickets/reconciliation}."""
+    from ..sqlagg import group_counts
+    from ..timeutil import LOCAL_UTC_OFFSET
+    from .bridge import BridgeCrossing
+    start, end = local_day_range_utc(start_day, end_day)
+    by_day = {}
+    for d, h, n in group_counts(db, BridgeCrossing.timestamp,
+                                [BridgeCrossing.direction == "in", BridgeCrossing.timestamp >= start,
+                                 BridgeCrossing.timestamp < end], parts=("day", "hour"), offset=LOCAL_UTC_OFFSET):
+        hours = by_day.setdefault(d, {})
+        hours[int(h)] = hours.get(int(h), 0) + n
+    tickets_by_day = {}
+    for t in db.query(TicketCount).filter(TicketCount.date >= start_day.strftime("%Y-%m-%d"),
+                                          TicketCount.date <= end_day.strftime("%Y-%m-%d")).all():
+        tickets_by_day.setdefault(t.date, []).append(t)
+    out = {}
+    d, last = (datetime(x.year, x.month, x.day) for x in (start_day, end_day))
+    while d <= last:
+        ds = d.strftime("%Y-%m-%d")
+        out[ds] = _reconcile(ds, by_day.get(ds, {}), tickets_by_day.get(ds, []))
+        d += timedelta(days=1)
+    return out
+
+
+def _reconcile(day_s, entries_by_hour, tickets):
     hourly = {t.hour: t.ticket_count for t in tickets if t.hour is not None}
     daily = next((t.ticket_count for t in tickets if t.hour is None), None)
 
@@ -177,13 +198,10 @@ def reconciliation_range(date_from: str, date_to: str, db: Session = Depends(get
     if end < start or (end - start).days > 366:
         raise HTTPException(status_code=400, detail="Khoảng ngày không hợp lệ (tối đa 1 năm).")
     rows = []
-    d = start
-    while d <= end:
-        rec = reconciliation(date=d.strftime("%Y-%m-%d"), db=db)
+    for rec in reconcile_days(db, start, end).values():
         rows.append({"date": rec["date"], "entries": rec["entries_counted"], "tickets": rec["tickets_sold"],
                      "compared_entries": rec["compared_entries"], "mode": rec["mode"] if rec["tickets_sold"] is not None else None,
                      "gap": rec["gap"], "gap_rate_pct": rec["gap_rate_pct"]})
-        d += timedelta(days=1)
     with_t = [r for r in rows if r["tickets"] is not None]
     ce = sum(r["compared_entries"] for r in with_t)
     tt = sum(r["tickets"] for r in with_t)

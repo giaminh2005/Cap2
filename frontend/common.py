@@ -490,9 +490,12 @@ def _headers():
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
 
+_HTTP = requests.Session()     # giu ket noi toi backend (khoi bat tay TCP lai moi lan goi)
+
+
 def _call(method, path, raw=False, **kw):
     try:
-        r = requests.request(method, f"{API_BASE}{path}", headers=_headers(), timeout=20, **kw)
+        r = _HTTP.request(method, f"{API_BASE}{path}", headers=_headers(), timeout=20, **kw)
     except requests.RequestException:
         raise ApiError("Không kết nối được máy chủ. Hãy chạy backend: uvicorn backend.main:app --port 8000")
     if r.status_code == 401 and st.session_state.get("token"):
@@ -531,6 +534,54 @@ def api_delete(path):
 def safe_get(path, params=None):
     try:
         return api_get(path, params)
+    except ApiError as e:
+        st.error(str(e))
+        return None
+
+
+def _fetch(path, params, headers):
+    """Goi GET trong luong phu (khong dung st.*). Tra ve (du lieu, loi, ma HTTP)."""
+    try:
+        r = _HTTP.get(f"{API_BASE}{path}", params=params, headers=headers, timeout=20)
+    except requests.RequestException:
+        return None, "Không kết nối được máy chủ. Hãy chạy backend: uvicorn backend.main:app --port 8000", 0
+    if r.status_code >= 400:
+        try:
+            detail = r.json().get("detail", r.text)
+        except ValueError:
+            detail = r.text
+        return None, detail if isinstance(detail, str) else str(detail), r.status_code
+    return r.json(), None, r.status_code
+
+
+def get_many(*calls):
+    """Goi NHIEU API CUNG LUC (song song) thay vi lan luot: voi CSDL online, trang Tong quan
+    co 6 lan goi moi 2 giay -> tong thoi gian = lan cham nhat chu khong phai cong don.
+    calls: (path, params) ... Tra ve danh sach ket qua theo dung thu tu (None neu loi, da bao loi)."""
+    from concurrent.futures import ThreadPoolExecutor
+    headers = _headers()
+    with ThreadPoolExecutor(max_workers=min(8, len(calls))) as ex:
+        res = list(ex.map(lambda c: _fetch(c[0], c[1] if len(c) > 1 else None, headers), calls))
+    if any(code == 401 for _, _, code in res) and st.session_state.get("token"):
+        st.session_state.clear()
+        st.query_params.clear()
+        st.rerun()
+    err = next((e for _, e, _ in res if e), None)
+    if err:
+        st.error(err)
+    return [d for d, _, _ in res]
+
+
+@st.cache_data(ttl=30, show_spinner=False, max_entries=200)
+def _cached_get(path, params_items):
+    return api_get(path, dict(params_items) if params_items else None)
+
+
+def cached_get(path, params=None):
+    """Nhu safe_get nhung NHO ket qua 30 giay (dung chung moi nguoi xem). Dung cho bao cao / thong ke
+    theo khoang ngay: doi tab, bam nut khong phai hoi lai CSDL online. Khong dung cho so lieu truc tiep."""
+    try:
+        return _cached_get(path, tuple(sorted((params or {}).items())))
     except ApiError as e:
         st.error(str(e))
         return None

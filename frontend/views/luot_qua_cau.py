@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from common import (section, COLORS, HAS_PLOTLY, ApiError, api_post, count_up, empty_state, flash, fmt_int, has_role, kpi,
-                    kpi_row, local_today, page_header, safe_get, style_fig)
+                    kpi_row, local_today, page_header, cached_get, safe_get, style_fig)
 
 if HAS_PLOTLY:
     import plotly.graph_objects as go
@@ -71,7 +71,7 @@ if not isinstance(picked, (tuple, list)) or len(picked) != 2:
     st.info("Chọn ngày bắt đầu và ngày kết thúc.")
     st.stop()
 
-data = safe_get("/bridge/stats", {"group": group, "date_from": picked[0].isoformat(), "date_to": picked[1].isoformat()})
+data = cached_get("/bridge/stats", {"group": group, "date_from": picked[0].isoformat(), "date_to": picked[1].isoformat()})
 if data is None:
     st.stop()
 
@@ -154,7 +154,7 @@ with st.container(border=True):
                 d_from, d_to = f"{p}-01", f"{p}-{calendar.monthrange(y, m)[1]:02d}"
             else:
                 d_from, d_to = f"{p}-01-01", f"{p}-12-31"
-            sub = safe_get("/bridge/stats", {"group": sub_group, "date_from": d_from, "date_to": d_to})
+            sub = cached_get("/bridge/stats", {"group": sub_group, "date_from": d_from, "date_to": d_to})
             st.markdown(f'<div class="sc-sel"><span class="pin">{short(p)}</span>{sub_title}'
                         + (f'<small>{fmt_int(sub["total_entries"])} lượt vào · {fmt_int(sub["total_exits"])} lượt ra</small>'
                            if sub else "") + "</div>", unsafe_allow_html=True)

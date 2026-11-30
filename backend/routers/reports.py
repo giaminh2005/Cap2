@@ -25,10 +25,10 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import OccupancySnapshot, SystemEvent, VisitEvent, get_config
+from ..models import OccupancySnapshot, SystemEvent, get_config
 from ..security import require_manager
 from ..timeutil import iso, local_day_range_utc, local_now, parse_day, to_local
-from .demographics import summarize_visits
+from .demographics import summarize_groups
 
 router = APIRouter(prefix="/reports", tags=["F5 - Lap bao cao"])
 
@@ -83,9 +83,13 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
     span = (end - start).days + 1
     s_utc, e_utc = local_day_range_utc(start, end)
 
-    entries = [to_local(ts) for (ts,) in db.query(BridgeCrossing.timestamp)
-               .filter(BridgeCrossing.direction == "in", BridgeCrossing.timestamp >= s_utc,
-                       BridgeCrossing.timestamp < e_utc).all()]
+    # CSDL tu dem theo (ngay, gio, 15 phut) -> vai tram dong thay vi tung luot qua vach
+    from ..sqlagg import group_counts
+    from ..timeutil import LOCAL_UTC_OFFSET
+    entry_groups = group_counts(db, BridgeCrossing.timestamp,
+                                [BridgeCrossing.direction == "in", BridgeCrossing.timestamp >= s_utc,
+                                 BridgeCrossing.timestamp < e_utc],
+                                parts=("day", "hour", "q15"), offset=LOCAL_UTC_OFFSET)
     exits = (db.query(BridgeCrossing).filter(BridgeCrossing.direction == "out",
                                              BridgeCrossing.timestamp >= s_utc,
                                              BridgeCrossing.timestamp < e_utc).count())
@@ -93,11 +97,14 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
 
     by_day = {(start + timedelta(days=i)).strftime("%Y-%m-%d"): 0 for i in range(span)}
     by_hour, by_15 = {}, {}
-    for t in entries:
-        by_day[t.strftime("%Y-%m-%d")] = by_day.get(t.strftime("%Y-%m-%d"), 0) + 1
-        by_hour[t.hour] = by_hour.get(t.hour, 0) + 1
-        slot = f"{t.hour:02d}:{(t.minute // 15) * 15:02d}"
-        by_15[slot] = by_15.get(slot, 0) + 1
+    total_entries = 0
+    for day, hour, q, n in sorted(entry_groups, key=lambda g: (g[0], int(g[1]), int(g[2]))):
+        hour, q = int(hour), int(q)
+        total_entries += n
+        by_day[day] = by_day.get(day, 0) + n
+        by_hour[hour] = by_hour.get(hour, 0) + n
+        slot = f"{hour:02d}:{q * 15:02d}"
+        by_15[slot] = by_15.get(slot, 0) + n
     slots = [{"slot": name, "entries": sum(v for h, v in by_hour.items() if a <= h < b)}
              for name, a, b in TIME_SLOTS]
 
@@ -114,7 +121,8 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
     handled = [(i.acked_at - i.opened_at).total_seconds() for i in incidents if i.acked_at]
     durations = [((i.closed_at or datetime.utcnow()) - i.opened_at).total_seconds() for i in incidents]
 
-    visits = db.query(VisitEvent).filter(VisitEvent.timestamp >= s_utc, VisitEvent.timestamp < e_utc).all()
+    from .demographics import visit_groups
+    visits = visit_groups(db, s_utc, e_utc)
 
     # O1: so phut (theo gio dia phuong) co it nhat 1 lan do > suc chua
     cap = get_config(db).alert_threshold
@@ -124,13 +132,14 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
     real = [i for i in incidents if not i.false_alarm]
     within = [i for i in real if i.acked_at and (i.acked_at - i.opened_at).total_seconds() <= HANDLE_TARGET_SEC]
     false_n = len(incidents) - len(real)
-    from .tickets import TicketCount, reconciliation
+    from .tickets import TicketCount, reconcile_days
     ticket_days = sorted({d for (d,) in db.query(TicketCount.date).filter(
         TicketCount.date >= start.strftime("%Y-%m-%d"), TicketCount.date <= end.strftime("%Y-%m-%d")).all()})
     o8_entries = o8_tickets = 0
     ticket_rows = []
+    recs = reconcile_days(db, parse_day(ticket_days[0]), parse_day(ticket_days[-1])) if ticket_days else {}
     for d in ticket_days:          # cung cach tinh voi trang Doi chieu ve (chi so cac gio da nhap ve)
-        rec = reconciliation(date=d, db=db)
+        rec = recs[d]
         if rec["tickets_sold"] is not None:
             o8_entries += rec["compared_entries"]
             o8_tickets += rec["tickets_sold"]
@@ -181,7 +190,7 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
                      "total_entries": prev_entries, "same_elapsed_days": partial},
         "date_from": start.strftime("%Y-%m-%d"),
         "date_to": end.strftime("%Y-%m-%d"),
-        "total_entries": len(entries),
+        "total_entries": total_entries,
         "total_exits": exits,
         "facade_passes": facade,
         "peak_hour": peak_hour_entries,
@@ -196,7 +205,7 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
         "by_hour": [{"hour": h, "entries": by_hour[h]} for h in sorted(by_hour)],
         "by_15min": [{"slot": k, "entries": by_15[k]} for k in sorted(by_15)] if period == "day" else [],
         "time_slots": slots,
-        "demographics": summarize_visits(visits),
+        "demographics": summarize_groups(visits),
         "alerts": {"WARNING": events.get("WARNING", 0), "CRITICAL_ALERT": events.get("CRITICAL_ALERT", 0),
                    "GROUP_DETECTED": events.get("GROUP_DETECTED", 0), "CAMERA_LOST": events.get("CAMERA_LOST", 0)},
         "incidents": len(incidents),
@@ -222,9 +231,11 @@ def heatmap(date_from: str = "", date_to: str = "", db: Session = Depends(get_db
     s_loc = datetime(start.year, start.month, start.day)
     e_loc = datetime(end.year, end.month, end.day) + timedelta(days=1)
     cells = [[0] * 24 for _ in range(7)]
-    for (t,) in db.query(BridgeCrossing.local_time).filter(
-            BridgeCrossing.direction == "in", BridgeCrossing.local_time >= s_loc, BridgeCrossing.local_time < e_loc).all():
-        cells[t.weekday()][t.hour] += 1
+    from ..sqlagg import group_counts
+    for day, hour, n in group_counts(db, BridgeCrossing.local_time,
+                                     [BridgeCrossing.direction == "in", BridgeCrossing.local_time >= s_loc,
+                                      BridgeCrossing.local_time < e_loc], parts=("day", "hour")):
+        cells[datetime.strptime(day, "%Y-%m-%d").weekday()][int(hour)] += n
     n_days = [0] * 7
     d = datetime(start.year, start.month, start.day)
     while d.date() <= end.date():
