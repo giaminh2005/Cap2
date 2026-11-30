@@ -121,6 +121,11 @@ def live(db: Session = Depends(get_db)):
     today = [0] * 24
     for t in _crossings_between(db, day0, now + timedelta(seconds=1), "in"):
         today[t.hour] += 1
+    lw0 = day0 - timedelta(days=7)
+    last_week = [0] * 24                      # cung thu tuan truoc, ca ngay (so sanh tren bieu do)
+    for t in _crossings_between(db, lw0, lw0 + timedelta(days=1), "in"):
+        last_week[t.hour] += 1
+    has_last_week = any(last_week)
     profile, days = _hourly_profile(db, now)
     forecast = []
     ratio = None
@@ -131,11 +136,15 @@ def live(db: Session = Depends(get_db)):
         ratio = max(0.3, min(3.0, ratio))
         for h in range(24):
             forecast.append({"hour": h, "actual": today[h] if h <= now.hour else None,
-                             "usual": profile[h], "expected": round(profile[h] * ratio, 1)})
+                             "usual": profile[h], "expected": round(profile[h] * ratio, 1),
+                             "last_week": last_week[h] if has_last_week else None})
         rest = [f for f in forecast if f["hour"] > now.hour]
         peak = max(rest, key=lambda f: f["expected"]) if rest and max(f["expected"] for f in rest) > 0 else None
     else:
         peak = None
+    staffing = staffing_windows(forecast, now.hour, cap)
+    lw_same = sum(last_week[:now.hour]) + round(last_week[now.hour] * now.minute / 60) if has_last_week else None
+    today_so_far = sum(today[:now.hour + 1])
     return {
         "now": now.isoformat(timespec="seconds"), "onbridge": onbridge, "capacity": cap,
         "in_per_min": round(in_rate, 1), "out_per_min": round(out_rate, 1), "net_per_min": round(net, 1),
@@ -144,7 +153,43 @@ def live(db: Session = Depends(get_db)):
         "forecast": forecast, "history_days": days, "today_vs_usual": ratio,
         "expected_peak": {"hour": peak["hour"], "entries": peak["expected"]} if peak else None,
         "expected_rest_of_day": round(sum(f["expected"] for f in forecast if f["hour"] > now.hour), 0) if forecast else None,
+        "today_so_far": today_so_far,
+        "last_week_same_time": lw_same,
+        "vs_last_week_pct": _pct_change(today_so_far, lw_same) if lw_same else None,
+        "staffing": staffing,
     }
+
+
+def staffing_windows(forecast, now_hour: int, capacity: int):
+    """Khung gio CON LAI trong ngay nen TANG NGUOI soat ve / dieu tiet (C8).
+    Gio "dong" = du bao >= 70% gio dong nhat con lai VA >= suc chua cau (1 gio co it nhat 1 luot day cau).
+    Cac gio dong lien nhau gop thanh 1 khung. Tra ve [{from, to, entries, level}]."""
+    rest = [f for f in forecast or [] if f["hour"] > now_hour]
+    if not rest:
+        return []
+    top = max(f["expected"] for f in rest)
+    if top <= 0:
+        return []
+    busy = [f for f in rest if f["expected"] >= max(top * 0.7, capacity)]
+    out = []
+    for f in busy:
+        if out and out[-1]["to"] == f["hour"]:
+            out[-1]["to"] = f["hour"] + 1
+            out[-1]["entries"] += f["expected"]
+        else:
+            out.append({"from": f["hour"], "to": f["hour"] + 1, "entries": f["expected"]})
+    for w in out:
+        w["entries"] = round(w["entries"])
+        per_hour = w["entries"] / (w["to"] - w["from"])
+        w["level"] = "cao" if per_hour >= capacity * 3 else "vừa"
+    return out
+
+
+def staffing_text(windows) -> str:
+    if not windows:
+        return ""
+    parts = [f"{w['from']}h–{w['to']}h (~{w['entries']} lượt{', rất đông' if w['level'] == 'cao' else ''})" for w in windows]
+    return "Nên tăng người soát vé và điều tiết: " + "; ".join(parts) + "."
 
 
 def _pct_change(a, b):
@@ -180,6 +225,9 @@ def summary(db: Session = Depends(get_db)):
         items.append({"tone": "warn" if p["entries"] >= lv["capacity"] * 3 else "info", "title": "Dự báo cao điểm",
                       "text": f"Khung {p['hour']}h–{p['hour'] + 1}h dự kiến đông nhất phần còn lại của ngày, khoảng "
                               f"{p['entries']:.0f} lượt vào. Nên bố trí thêm người điều tiết trước {p['hour']}h."})
+    if lv["staffing"]:
+        items.append({"tone": "warn" if any(w["level"] == "cao" for w in lv["staffing"]) else "info",
+                      "title": "Lịch tăng người", "text": staffing_text(lv["staffing"])})
     if lv["minutes_to_full"] is not None and lv["minutes_to_full"] <= 10:
         items.append({"tone": "warn", "title": "Cầu sắp đầy",
                       "text": f"Khách vào nhanh hơn khách ra {str(lv['net_per_min']).replace('.', ',')} người/phút; với tốc độ này cầu sẽ chạm "

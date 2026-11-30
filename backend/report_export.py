@@ -378,6 +378,12 @@ def _narrative(r: dict) -> list:
         same = " cùng số ngày" if r["previous"].get("same_elapsed_days") else ""
         out[-1] += (f" So với{same} kỳ trước ({_fmt_d(r['previous']['date_from'])} – {_fmt_d(r['previous']['date_to'])}: "
                     f"{_n(prev)} lượt), lượng khách {'tăng' if ch >= 0 else 'giảm'} {_pct(abs(ch))}.")
+    lw = r.get("same_weekday_last_week")
+    if lw and lw.get("total_entries"):
+        ch = (r["total_entries"] - lw["total_entries"]) / lw["total_entries"] * 100
+        wd = WEEKDAY_VI[datetime.strptime(lw["date"], "%Y-%m-%d").weekday()].lower()
+        out[-1] += (f" So với {wd} tuần trước ({_fmt_d(lw['date'])}: {_n(lw['total_entries'])} lượt), "
+                    f"lượng khách {'tăng' if ch >= 0 else 'giảm'} {_pct(abs(ch))}.")
     if days > 1 and r["total_entries"]:
         best = max(r["by_day"], key=lambda d: d["entries"])
         wd = WEEKDAY_VI[datetime.strptime(best["date"], "%Y-%m-%d").weekday()]

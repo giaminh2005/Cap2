@@ -30,6 +30,8 @@ client = TestClient(app)
 SENT = []
 notify.deliver_async = lambda recipients, text, buttons=None: SENT.append(text)   # khong gui Telegram that
 notify.deliver = lambda recipients, text, buttons=None: [{"name": "x", "channel": "telegram", "status": "ok"}] if SENT.append(text) is None else []
+PHOTOS = []
+notify.deliver_photo = lambda recipients, png, caption="", buttons=None: PHOTOS.append((png, caption)) or []
 DOCS = []
 notify.deliver_document = lambda recipients, fn, content, caption="": DOCS.append((fn, content)) or [
     {"name": "x", "channel": "telegram", "status": "ok"}]
@@ -636,3 +638,76 @@ def test_bad_or_future_client_time_falls_back_to_server_time():
     assert client_time_utc(None) is None and client_time_utc("hom qua") is None
     assert client_time_utc((datetime.utcnow() + timedelta(hours=1)).isoformat()) is None
     assert client_time_utc((datetime.utcnow() - timedelta(days=5)).isoformat()) is None
+
+
+# ------------------------------------------------------------- Telegram nang cap
+def _bot_chat():
+    from backend import telegram_bot
+    out = []
+    fake = dict(send=lambda cid, text, btn=None: out.append(("text", text, btn)),
+                answer=lambda qid, text: out.append(("answer", text, None)),
+                photo=lambda cid, png, cap, btn=None: out.append(("photo", (png, cap), btn)),
+                doc=lambda cid, name, content, cap: out.append(("doc", (name, content, cap), None)),
+                edit=lambda cid, mid, text, btn=None: out.append(("edit", text, btn)) or "ok")
+    chat = {"id": 777, "first_name": "Hoan", "type": "private"}
+    client.post("/recipients", headers=ADMIN, json={"name": "Hoan", "channel": "telegram", "address": "777"})
+
+    def cmd(text):
+        return telegram_bot.handle_update({"message": {"chat": chat, "text": text}}, **fake)
+
+    def tap(data, mid=10):
+        return telegram_bot.handle_update({"callback_query": {"id": "q", "data": data, "from": chat,
+                                                              "message": {"chat": chat, "message_id": mid}}}, **fake)
+    return out, cmd, tap
+
+
+def test_telegram_menu_charts_and_refresh_in_place():
+    for _ in range(4):
+        _cross(1, "in")
+    out, cmd, tap = _bot_chat()
+    assert cmd("/menu") == "menu" and any(b[0][1] == "chart" for b in out[-1][2] if b and len(b[0]) == 2)
+    assert cmd("/bieudo") == "chart" and out[-1][0] == "photo" and out[-1][1][0][:4] == b"\x89PNG"
+    assert "theo giờ" in out[-1][1][1]
+    assert cmd("/tuan") == "week" and out[-1][0] == "photo"
+    assert cmd("/cocau") == "demo"
+    kind, payload, _ = out[-1]
+    assert "CƠ CẤU KHÁCH" in (payload[1] if kind == "photo" else payload)
+    assert cmd("/dubao") == "forecast" and "DỰ BÁO" in out[-1][1]
+    assert cmd("/camera") == "cameras" and "TRẠNG THÁI CAMERA" in out[-1][1]
+    n = len(out)
+    assert tap("refresh") == "refresh" and out[-1][0] == "edit" and "TÌNH HÌNH" in out[-1][1]
+    assert len([o for o in out[n:] if o[0] == "text"]) == 0            # sua tai cho, khong gui tin moi
+    assert cmd("xin chao") == "menu"                                    # go linh tinh -> hien menu
+    _cross(1, "out")
+
+
+def test_telegram_report_pdf_for_day_and_range():
+    from backend import telegram_bot
+    from backend.timeutil import local_now
+    out, cmd, _ = _bot_chat()
+    assert cmd("/baocao") == "report" and out[-1][0] == "doc" and out[-1][1][1][:4] == b"%PDF"
+    d1 = (local_now() - timedelta(days=6)).strftime("%d/%m")
+    d2 = local_now().strftime("%d/%m")
+    assert cmd(f"/baocao {d1} {d2}") == "report" and "_" in out[-1][1][0].replace("bao_cao_", "", 1)
+    assert cmd("/baocao 99/99") == "report-bad-date"
+    today = local_now().replace(hour=0, minute=0, second=0, microsecond=0)
+    assert telegram_bot.parse_date_arg("2026-11-25", today) == datetime(2026, 11, 25)
+    assert telegram_bot.parse_date_arg("homqua", today) == today - timedelta(days=1)
+
+
+def test_staffing_windows_merge_busy_hours():
+    from backend.routers.insights import staffing_text, staffing_windows
+    fc = [{"hour": h, "expected": v} for h, v in enumerate([0] * 8 + [10, 50, 60, 20, 55, 0] + [0] * 10)]
+    w = staffing_windows(fc, 7, capacity=20)
+    assert [(x["from"], x["to"]) for x in w] == [(9, 11), (12, 13)] and w[0]["entries"] == 110
+    assert "9h–11h" in staffing_text(w)
+    assert staffing_windows(fc, 20, capacity=20) == []
+
+
+def test_new_message_layout_is_sectioned():
+    from backend import messages
+    from backend.database import SessionLocal
+    with SessionLocal() as db:
+        t = messages.today_message(db)
+    assert "<b>Lượt khách</b>" in t and "<b>Ngay lúc này</b>" in t and "\n\n" in t
+    assert messages.num(12345) == "12.345" and messages.num(3.5) == "3,5" and messages.pct_txt(12) == "📈 +12%"

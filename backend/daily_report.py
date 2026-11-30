@@ -80,6 +80,7 @@ def _deliver(report_id: int, text: str, pdf: bytes, filename: str):
     with SessionLocal() as db:
         recipients = active_recipients(db, "daily")
         results = notify.deliver(recipients, text)
+        _send_chart(recipients, report_id, db)
         results += notify.deliver_document(recipients, filename, pdf, f"📎 Báo cáo ngày {filename[13:23]}")
         rep = db.query(DailyReport).filter(DailyReport.id == report_id).first()
         ok = sum(1 for x in results if x["status"] == "ok")
@@ -102,6 +103,21 @@ def _deliver(report_id: int, text: str, pdf: bytes, filename: str):
             db.commit()
             notify.deliver(active_recipients(db, "system"),
                            ("✅" if res.startswith("đã") else "⚠️") + f" <b>Google Sheets</b>: {res}.")
+
+
+def _send_chart(recipients, report_id, db):
+    """Kem 1 anh bieu do luot vao theo gio / theo buoi (khong tinh vao so tin da gui)."""
+    try:
+        from .report_export import chart_hours_slots
+        rep = db.query(DailyReport).filter(DailyReport.id == report_id).first()
+        r = json.loads(rep.data or "{}")
+        if not r.get("by_hour"):
+            return
+        buf = chart_hours_slots(r)
+        if buf is not None:
+            notify.deliver_photo(recipients, buf.getvalue(), "📈 <b>Lượt vào theo giờ và theo buổi</b>")
+    except Exception as e:      # bieu do loi khong lam hong bao cao
+        print(f"[daily_report] Không vẽ được biểu đồ: {e}")
 
 
 def generate(db, day: datetime, send: bool = True, sync_send: bool = False) -> DailyReport:
@@ -196,8 +212,8 @@ def _once(db, kind: str, today: datetime, now_local: datetime = None) -> bool:
 
 def _send_morning(db):
     from .messages import morning_message
-    from .routers.alerts import buttons
-    notify.deliver_async(_recipients(db, "morning"), morning_message(db), buttons())
+    from .telegram_bot import menu_buttons
+    notify.deliver_async(_recipients(db, "morning"), morning_message(db), menu_buttons())
 
 
 def weekly_summaries(db, ref_day: datetime):
@@ -221,6 +237,13 @@ def send_weekly(db, ref_day: datetime = None, sync_send: bool = False) -> dict:
 
     def go():
         res = notify.deliver(recipients, text)
+        try:
+            from .report_export import chart_trend
+            buf = chart_trend(cur)
+            if buf is not None:
+                notify.deliver_photo(recipients, buf.getvalue(), "📅 <b>Lượt vào cầu theo ngày trong tuần</b>")
+        except Exception as e:
+            print(f"[weekly] Không vẽ được biểu đồ: {e}")
         res += notify.deliver_document(recipients, name, pdf, f"📎 Báo cáo tuần {cur['date_from'][8:]}/{cur['date_from'][5:7]}"
                                                               f" – {cur['date_to'][8:]}/{cur['date_to'][5:7]}")
         return res

@@ -97,7 +97,7 @@ def buttons(incident: Optional[Incident] = None):
     rows = []
     if incident is not None and incident.closed_at is None and incident.acked_at is None:
         rows.append([("✅ Đã xử lý", f"ack:{incident.id}")])
-    rows.append([("📍 Tình hình", "status"), ("📊 Hôm nay", "today")])
+    rows.append([("📍 Tình hình", "status"), ("📈 Biểu đồ", "chart"), ("☰ Menu", "menu")])
     if notify.WEB_URL:
         rows.append([("🖥 Mở trang quản lý", notify.WEB_URL)])
     return rows
