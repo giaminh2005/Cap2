@@ -20,7 +20,7 @@ from sqlalchemy import Column, DateTime, Integer
 from sqlalchemy.orm import Session
 
 from ..database import Base, get_db
-from ..models import OccupancySnapshot, VisitEvent, get_config, get_state
+from ..models import OccupancySnapshot, VisitEvent, get_config, get_state, instant_level
 from ..schemas import OccupancyIn
 from ..security import require_api_key
 from ..timeutil import client_time_utc, iso, local_day_range_utc, local_now, parse_day, to_local
@@ -73,6 +73,8 @@ def current_stats(db: Session = Depends(get_db)):
     if latest is not None:
         stale = datetime.utcnow() - latest.timestamp > timedelta(seconds=30)
         status = latest.status if not stale else "OK"
+    if stale:   # camera 1 khong gui muc -> tinh tam theo so nguoi (Vang khi sap day)
+        status = instant_level(state.current_count, cfg.alert_threshold)
     start, end = _today_range()
     entries_today = (db.query(BridgeCrossing)
                      .filter(BridgeCrossing.direction == "in",

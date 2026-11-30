@@ -5,7 +5,8 @@ CHAY (tu THU MUC GOC du an, sau khi backend da chay):
     streamlit run frontend/app.py
 
 Dang nhap bang tai khoan trong CSDL (lan dau: admin / admin123). Menu hien
-theo vai tro (FR-12). Chua dang nhap -> an menu.
+theo vai tro (FR-12). Chua dang nhap -> an menu. Dan duong dan trang khong du quyen
+-> trang "Khong du quyen" (trang that khong bao gio chay).
     Nguoi truc : Tong quan, Truc ca & su co, Bang LED, Luot qua cau, Doi chieu ve
     Quan ly    : + Co cau khach, Lich su, Bao cao, Camera, Quyen rieng tu
     Quan tri   : + Cau hinh, Nguoi nhan canh bao, Tai khoan, Google Sheets
@@ -20,7 +21,7 @@ Bang phan cong trang (docs/PHAN_CONG.md):
 import streamlit as st
 
 st.set_page_config(page_title="SmartCau · Chùa Cầu Hội An", page_icon=":material/temple_buddhist:", layout="wide",
-                   initial_sidebar_state="expanded")
+                   initial_sidebar_state="auto")   # dien thoai: menu thu gon, khong che noi dung
 
 from common import (ROLE_VI, alert_watcher, api_is_up, apply_theme, change_password_form,  # noqa: E402
                     current_user, login_page, logout, restore_session, show_flash)
@@ -68,13 +69,37 @@ PAGES = [
     ("Hệ thống", "views/dong_bo_sheets.py", "Google Sheets", ":material/table_view:", ADMIN),
 ]
 
-nav = {}
+import os  # noqa: E402
+
+ROLE_NEED = {ALL: "mọi vai trò", MANAGER: "Quản lý hoặc Quản trị viên", ADMIN: "Quản trị viên"}
+
+
+def _denied_page(title, roles):
+    """Trang thay the khi dan duong dan trang khong du quyen (UAT-13): bao ro bi tu choi thay vi "Page not found"."""
+    def _page():
+        from common import page_header
+        page_header("Không đủ quyền", title, "")
+        st.error(f"Tài khoản **{ROLE_VI.get(role, role)}** không được mở trang **{title}**. "
+                 f"Trang này chỉ dành cho {ROLE_NEED.get(roles, 'vai trò khác')}.", icon=":material/block:")
+        st.caption("Cần quyền? Liên hệ quản trị viên. Chọn một trang ở menu bên trái để tiếp tục.")
+    _page.__name__ = "khong_du_quyen_" + os.path.splitext(os.path.basename(path))[0]
+    return _page
+
+
+nav, denied = {}, []
 first = True
 for group, path, title, icon, roles in PAGES:
     if role in roles:
         nav.setdefault(group, []).append(st.Page(path, title=title, icon=icon, default=first))
         first = False
-import os  # noqa: E402
+    else:   # van dang ky dung duong dan nhung AN khoi menu
+        slug = os.path.splitext(os.path.basename(path))[0]
+        denied.append(slug)
+        nav.setdefault("", []).append(st.Page(_denied_page(title, roles), title=title, icon=":material/block:",
+                                              url_path=slug))
+if denied:
+    st.markdown("<style>" + ",".join(f'[data-testid="stSidebarNav"] li:has(a[href$="/{s}"])' for s in denied)
+                + "{display:none}</style>", unsafe_allow_html=True)
 
 st.logo(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo.svg"), size="large")
 page = st.navigation(nav, expanded=True)

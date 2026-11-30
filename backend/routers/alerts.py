@@ -13,8 +13,9 @@ Phu trach: MINH (F2.1-F2.3), HOAN (F2.4).
 
 Vong doi su co (FR-07):
     CRITICAL_ALERT (lan dau)  -> MO su co moi, gui tin Do
-    CRITICAL_ALERT (nhac lai) -> cap nhat so nguoi cao nhat, gui tin nhac (camera da gioi han 3 phut)
-    CRITICAL_CLEARED          -> TU DONG DONG su co (<= 15 nguoi lien tuc 15 giay),
+    CRITICAL_ALERT (nhac lai) -> cap nhat so nguoi cao nhat, gui tin nhac (camera da gioi han 3 phut);
+                                 da co nguoi bam "Da xu ly" thi KHONG nhac lai tren Telegram nua
+    CRITICAL_CLEARED          -> TU DONG DONG su co (<= nguong Vang lien tuc 15 giay),
                                  gui bao cao su co cho quan ly (AC-04.2)
 """
 
@@ -51,8 +52,8 @@ EVENT_LABELS = {
 }
 TOPIC_OF = {"WARNING": "yellow", "CRITICAL_ALERT": "red", "CRITICAL_CLEARED": "red", "GROUP_DETECTED": "group",
             "CAMERA_LOST": "camera", "CAMERA_RESTORED": "camera"}   # loai tin -> nguoi nhan chon nhan
-ALWAYS_NOTIFY = {"CRITICAL_ALERT", "CAMERA_LOST"}          # gui ca ngoai gio mo cua
-NOTIFY_IN_HOURS = {"WARNING", "GROUP_DETECTED", "CAMERA_RESTORED"}
+ALWAYS_NOTIFY = {"CRITICAL_ALERT", "CAMERA_LOST", "CAMERA_RESTORED"}   # gui ca ngoai gio mo cua
+NOTIFY_IN_HOURS = {"WARNING", "GROUP_DETECTED"}
 
 
 class Incident(Base):
@@ -149,6 +150,8 @@ def create_system_event(event: SystemEventIn, db: Session = Depends(get_db)):
 
     send = event.event_type in ALWAYS_NOTIFY or (
         event.event_type in NOTIFY_IN_HOURS and is_open_now(get_config(db)))
+    if event.event_type == "CRITICAL_ALERT" and inc is not None and inc.acked_at is not None:
+        send = False   # da co nguoi nhan xu ly -> chi ghi nhat ky, khong nhac lai lam phien ca nhom
     if event.event_type == "CRITICAL_CLEARED" and incident_id is not None:
         send = True
     if send:

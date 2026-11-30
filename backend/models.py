@@ -131,5 +131,15 @@ def get_config(db) -> SystemConfig:
     return cfg
 
 
+def instant_level(count: int, capacity: int) -> str:
+    """Muc theo SO NGUOI TUC THOI (giong ai_engine/crowd_counter.CameraThresholds.status_of).
+    Dung khi camera 1 chua / khong gui muc canh bao (so lieu cu > 30 giay): van hien Vang khi cau
+    sap day thay vi luon "Binh thuong". Khong bao gio tra ve Do (Do can dieu kien 15 giay o camera)."""
+    capacity = max(1, int(capacity or 20))
+    warning = min(capacity, max(1, round(capacity * 0.75)))
+    count = int(count or 0)
+    return "ALERT" if count > capacity else "WARNING" if count >= warning else "OK"
+
+
 def log_audit(db, username: str, action: str, detail: str = ""):
     db.add(AuditLog(username=username or "?", action=action, detail=detail))

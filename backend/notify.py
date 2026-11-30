@@ -42,7 +42,7 @@ def telegram_api(method: str, token: str = None, **params):
     if not token:
         return False, NO_TOKEN
     try:
-        r = requests.post(f"https://api.telegram.org/bot{token}/{method}", json=params,
+        r = requests.post(f"{TELEGRAM_API}/bot{token}/{method}", json=params,
                           timeout=10 + int(params.get("timeout", 0)))   # getUpdates cho toi `timeout` giay
         d = r.json()
     except (requests.RequestException, ValueError) as e:
@@ -52,6 +52,8 @@ def telegram_api(method: str, token: str = None, **params):
     return True, d["result"]
 
 
+# Dia chi Telegram Bot API. Chi doi khi kiem thu tu dong (tro toi may chu Telegram gia lap).
+TELEGRAM_API = os.environ.get("SMARTCAU_TELEGRAM_API", "https://api.telegram.org").rstrip("/")
 WEB_URL = os.environ.get("SMARTCAU_WEB_URL", "").rstrip("/")   # vd http://192.168.1.10:8501 -> them nut mo web
 
 
@@ -110,7 +112,7 @@ def deliver_document(recipients: List[dict], filename: str, content: bytes, capt
             status = NO_TOKEN
         else:
             try:
-                resp = requests.post(f"https://api.telegram.org/bot{telegram_token()}/sendDocument",
+                resp = requests.post(f"{TELEGRAM_API}/bot{telegram_token()}/sendDocument",
                                      data={"chat_id": r["address"], "caption": caption, "parse_mode": "HTML"},
                                      files={"document": (filename, content, "application/pdf")}, timeout=20)
                 status = "ok" if resp.status_code == 200 else f"Telegram lỗi {resp.status_code}"
@@ -125,7 +127,7 @@ def _multipart(method: str, data: dict, files: dict):
     if not token:
         return False, NO_TOKEN
     try:
-        r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=data, files=files, timeout=30)
+        r = requests.post(f"{TELEGRAM_API}/bot{token}/{method}", data=data, files=files, timeout=30)
         d = r.json()
     except (requests.RequestException, ValueError) as e:
         return False, f"Không gửi được tệp: {e}"

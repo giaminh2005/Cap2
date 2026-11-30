@@ -18,7 +18,7 @@ Frontend chỉ đọc đúng các khóa JSON ghi ở đây; backend được th�
 | M1 | `POST /bridge/stream_frame/{id}` (thân = ảnh JPEG) | 📷 | hình trực tiếp, tối đa 2 MB/ảnh |
 | M1 | `GET /bridge/stream/{id}?t=<token>` (MJPEG) · `GET /bridge/stream_snapshot/{id}?t=<token>` | 🧑‍💼 | hình trực tiếp cho trang Camera; ảnh cũ hơn 5 giây → 404 |
 | M1 | `POST /occupancy` `{count, status}` · `GET /stats/occupancy` · `GET /stats/occupancy/history?minutes=60` | 📷 / — | |
-| M1 | `GET /stats/current` → `{current_count, current_status, status_stale, alert_threshold, entries_today, facade_today, profiles_today, gender_today, open_incidents, last_update}` | — | F5.1 |
+| M1 | `GET /stats/current` → `{current_count, current_status, status_stale, alert_threshold, entries_today, facade_today, profiles_today, gender_today, open_incidents, last_update}`; camera 1 không gửi mức quá 30 giây (`status_stale`) thì `current_status` tính tạm theo số người (OK / WARNING / ALERT, không bao giờ CRITICAL) | — | F5.1 |
 | M1 | `POST /facade_pass` `{camera_id, count, client_time?}` · `GET /stats/facade?date=` | 📷 / — | F1.4 |
 | M1 | `POST /visit_events` `{track_id, age, age_range, gender, origin, camera_id, client_time?}` | 📷 | F3.2, origin = `Trong nuoc` \| `Nuoc ngoai` \| null |
 | M1 | `GET /visit_events?date_from&date_to&gender&age_range&origin&limit` | — | gender=`unknown` lọc "Không xác định" |
@@ -37,7 +37,7 @@ Frontend chỉ đọc đúng các khóa JSON ghi ở đây; backend được th�
 | M5 | `GET /tickets/reconciliation_range?date_from=&date_to=` → `{date_from, date_to, days, total_entries, total_tickets, compared_entries, gap, gap_rate_pct, days_with_tickets, worst_day}` | — | đối chiếu vé theo ngày, tối đa 1 năm |
 | M6 | `GET /insights/live` → `{now, onbridge, capacity, in_per_min, out_per_min, net_per_min, trend, minutes_to_full, wait_minutes, wait_label, wait_label_en, forecast, history_days, today_vs_usual, expected_peak, expected_rest_of_day, today_so_far, last_week_same_time, vs_last_week_pct, staffing}`; mỗi giờ trong `forecast` có `last_week` (cùng thứ tuần trước); `staffing` = `[{from, to, entries, level: cao\|vừa}]` | — | F5.1, FR-17; xu hướng 5 phút, dự báo, so với tuần trước, lịch tăng người |
 | M6 | `GET /insights/summary` → danh sách nhận định tự động | — | tóm tắt tình hình tự động cho quản lý |
-| M3 | `GET /display/state` → `{onbridge, level, stale, dem, capacity, warning_threshold, wait_label, wait_label_en, is_open_now, utc_offset_hours, server_time}` | — | F2.2; bảng LED gọi mỗi giây (bản nhẹ, không tính dự báo) |
+| M3 | `GET /display/state` → `{onbridge, level, stale, dem, capacity, warning_threshold, wait_label, wait_label_en, is_open_now, utc_offset_hours, server_time}` | — | F2.2; `level` khi `stale` cũng tính tạm theo số người như `/stats/current`; bảng LED gọi mỗi giây (bản nhẹ, không tính dự báo) |
 | M7 | `GET /config` → `{alert_threshold, warning_threshold, open_time, close_time, is_open_now, updated_at, updated_by}` · `PUT /config` | — / 🔑 | F6.2, FR-13 |
 | M7 | `GET /recipients` (👤) · `POST /recipients` · `PUT/DELETE /recipients/{id}` · `POST /recipients/{id}/test` (🔑) · `GET /recipients/topics` (—) | 👤 / 🔑 / — | F6.3; mỗi người nhận có `topics` (loại tin), `null` = nhận tất cả |
 | M7 | `GET /telegram/status` · `PUT/DELETE /telegram/token` · `GET /telegram/chats` | 🔑 | kết nối bot Telegram & tìm chat_id mới |

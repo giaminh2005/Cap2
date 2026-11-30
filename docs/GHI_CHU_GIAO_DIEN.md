@@ -81,13 +81,13 @@ python ai_engine/camera_bridge.py --camera-id 2 --source 0 --api http://<IP máy
 - Nhận diện giới tính / tuổi / nguồn khách **bật sẵn**. Thêm `--no-demographics` để chỉ đếm người. Lệnh cũ có `--demographics` vẫn chạy được.
 - `--source` nhận số webcam (0, 1…), đường dẫn tệp video hoặc địa chỉ RTSP của camera IP.
 - Trên cửa sổ camera: **L** (hoặc chuột phải) để kẻ lại vạch (click 2 đầu vạch rồi click 1 điểm ở phía cầu), **R** về vạch mặc định, **Q** để thoát.
-- Chỉ camera 1 gửi mức cảnh báo Vàng / Đỏ. Khi mất tín hiệu, camera báo ngay về máy chủ và tự kết nối lại; người trực nhận tin nhắn để chuyển sang điều tiết thủ công.
+- Chỉ camera 1 gửi mức cảnh báo Vàng / Đỏ. Khi mất tín hiệu (rút dây, mất kết nối, hoặc ống kính bị che / hình đen liên tục 10 giây), camera báo ngay về máy chủ và tự kết nối lại; người trực nhận tin nhắn để chuyển sang điều tiết thủ công.
 - Kiểm tra kết nối từ máy camera: `python tools/kiem_tra_mang.py http://<IP máy chủ>:8000`.
 - Thanh dưới cùng của cửa sổ camera ghi "Nhận diện: LỖI DeepFace" nếu không nạp được DeepFace; "Đang nhận diện…" dưới khung người nghĩa là đang chờ thấy rõ mặt.
 
 ## Ngưỡng & giờ hoạt động
 - Sức chứa mặc định 20 người theo quy định năm 2019 (BRULE-01). Vàng từ 75% sức chứa, Đỏ khi vượt sức chứa liên tục 15 giây.
-- Ngoài giờ hoạt động (BRULE-07) hệ thống không gửi tin nhắn cảnh báo Vàng và đoàn khách; cảnh báo Đỏ và mất tín hiệu camera vẫn luôn được gửi.
+- Ngoài giờ hoạt động (BRULE-07) hệ thống không gửi tin nhắn cảnh báo Vàng và đoàn khách; cảnh báo Đỏ, mất tín hiệu camera và camera hoạt động lại vẫn luôn được gửi.
 
 ## Người nhận cảnh báo (Telegram)
 Tạo bot (làm 1 lần, khoảng 3 phút):
@@ -98,12 +98,12 @@ Tạo bot (làm 1 lần, khoảng 3 phút):
 Thêm người nhận:
 - Mỗi người nhận mở Telegram, tìm bot, bấm **Start** rồi gửi một tin bất kỳ. Muốn gửi vào nhóm trực: thêm bot vào nhóm và nhắn một tin trong nhóm. Sau đó bấm **Tìm người vừa nhắn cho bot**.
 
-Tin nhắn được gửi khi có: cảnh báo Vàng, cảnh báo Đỏ (nhắc lại tối đa 1 lần mỗi 3 phút), đoàn khách lớn, mất tín hiệu camera, sự cố đóng, và báo cáo ngày (kèm tệp PDF) sau giờ đóng cửa. Kênh Zalo OA chưa hỗ trợ trong MVP: Zalo yêu cầu OA đã xác thực doanh nghiệp và mẫu tin ZNS có phí.
+Tin nhắn được gửi khi có: cảnh báo Vàng, cảnh báo Đỏ (nhắc lại tối đa 1 lần mỗi 3 phút, thôi nhắc khi đã có người bấm Đã xử lý), đoàn khách lớn, mất tín hiệu camera, sự cố đóng, và báo cáo ngày (kèm tệp PDF) sau giờ đóng cửa. Kênh Zalo OA chưa hỗ trợ trong MVP: Zalo yêu cầu OA đã xác thực doanh nghiệp và mẫu tin ZNS có phí.
 
 ## Tài khoản (phân quyền FR-12)
 - **Quản trị viên:** toàn quyền.
 - **Quản lý:** xem vận hành, phân tích, báo cáo, camera, quyền riêng tư.
-- **Người trực:** tổng quan, trực ca, bảng LED, lượt qua cầu, đối chiếu vé — không vào được trang cấu hình.
+- **Người trực:** tổng quan, trực ca, bảng LED, lượt qua cầu, đối chiếu vé — không vào được trang cấu hình (dán đường dẫn trang không đủ quyền thì hiện "Không đủ quyền", menu không có trang đó).
 - Mật khẩu được lưu dạng băm (PBKDF2). Khóa tài khoản sẽ đăng xuất người đó ngay.
 
 ## Quyền riêng tư
@@ -127,7 +127,7 @@ Mọi tin cảnh báo có định dạng (in đậm, biểu tượng) và kèm *
 | Tin | Khi nào | Nút bấm |
 |---|---|---|
 | 🟡 Cảnh báo Vàng | Cầu sắp đầy (trong giờ mở cửa) | 📍 Tình hình · 📈 Biểu đồ · ☰ Menu |
-| 🔴 Cảnh báo Đỏ / ⏰ Nhắc lại | Quá tải liên tục 15 giây, nhắc lại tối đa mỗi 3 phút | **✅ Đã xử lý** · 📍 · 📈 · ☰ |
+| 🔴 Cảnh báo Đỏ / ⏰ Nhắc lại | Quá tải liên tục 15 giây, nhắc lại tối đa mỗi 3 phút (thôi nhắc khi đã có người nhận xử lý) | **✅ Đã xử lý** · 📍 · 📈 · ☰ |
 | 🙋 Đã nhận xử lý | Có người bấm "Đã xử lý" (trên web hoặc Telegram) — báo cho cả nhóm để không ra trùng | 📍 · 📈 · ☰ |
 | ✅ Hết quá tải | Sự cố tự đóng / đóng tay: thời lượng, cao nhất, ai xử lý | 📍 · 📈 · ☰ |
 | 👥 Đoàn khách lớn · 📷 Mất / có lại tín hiệu camera | Theo sự kiện camera | 📍 · 📈 · ☰ |

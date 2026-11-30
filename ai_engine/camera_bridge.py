@@ -71,6 +71,7 @@ from crowd_counter import AlertLevelTracker, CameraThresholds
 from group_detector import GroupDetector
 from line_crossing import FacadeCounter, LineCrossingCounter, foot_point
 from buzzer import trigger_buzzer_signal
+from camera_health import BlindWatch
 from person_tracking import add_tracking_arguments, model_for_camera, prepare_frame, track_people, tracked_boxes
 from outbox import OFFLINE, Outbox
 from visitor_profiler import VisitorProfiler, extract_keypoints
@@ -509,6 +510,7 @@ def main():
     last_report = last_hb = 0.0
     local_in = local_out = facade_total = 0
     prev_level = "OK"
+    blind = BlindWatch()          # ong kinh bi che / hinh den -> bao mat tin hieu (UAT-02)
     fps, frames, fps_t0 = 0.0, 0, time.time()
     ai_ms = 0.0
     layer = TextLayer()
@@ -546,6 +548,17 @@ def main():
             fps, frames, fps_t0 = frames / (now - fps_t0), 0, now
         frame = prepare_frame(frame, args.max_width)
         fh, fw = frame.shape[:2]
+
+        cover = blind.update(frame, now)
+        if cover == "LOST":
+            print(f"[CAMERA {cam}] Hình gần như một màu (bị che / mất hình) -> báo mất tín hiệu.")
+            net.post("/system_events", {"event_type": "CAMERA_LOST", "camera_id": cam,
+                                     "message": f"[SmartCau AI] Camera chân cầu {cam} bị che hoặc mất hình lúc "
+                                                f"{time.strftime('%H:%M:%S %d/%m/%Y')}. Chuyển sang điều tiết thủ công."})
+        elif cover == "RESTORED":
+            print(f"[CAMERA {cam}] Hình đã bình thường trở lại.")
+            net.post("/system_events", {"event_type": "CAMERA_RESTORED", "camera_id": cam,
+                                     "message": f"[SmartCau AI] Camera chân cầu {cam} đã hoạt động lại."})
 
         t_ai = time.time()
         results = track_people(model, frame, conf=args.conf, imgsz=args.imgsz, tracker=args.tracker)
