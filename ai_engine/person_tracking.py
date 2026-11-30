@@ -7,6 +7,8 @@ DEFAULT_IMGSZ = 640
 DEFAULT_MAX_WIDTH = 1280
 DEFAULT_TRACKER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "trackers", "smartcau_botsort.yaml")
+REID_TRACKER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "trackers", "smartcau_botsort_reid.yaml")
 
 
 def add_tracking_arguments(parser):
@@ -19,6 +21,9 @@ def add_tracking_arguments(parser):
                         help="Chiều rộng khung tối đa trước xử lý (mặc định 1280, 0 = giữ nguyên)")
     parser.add_argument("--tracker", default=DEFAULT_TRACKER,
                         help="Tệp cấu hình theo dõi (mặc định smartcau_botsort.yaml)")
+    parser.add_argument("--reid", dest="tracker", action="store_const", const=REID_TRACKER,
+                        help="Bật ReID (đặc trưng ngoại hình) để giữ ID khi đông người; chậm hơn. "
+                             "Đo bằng tools/eval_counting.py trước khi dùng thật")
 
 
 def model_for_camera(model, demographics):

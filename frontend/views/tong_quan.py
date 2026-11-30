@@ -170,7 +170,10 @@ def outlook():
         return
     c1, c2 = st.columns([2.1, 1], gap="large")
     with c1:
-        section("Lượt vào theo giờ hôm nay", "thực tế, ngày thường và dự báo")
+        sub = "thực tế, ngày thường, tuần trước và dự báo"
+        if lv.get("vs_last_week_pct") is not None:
+            sub += f" · {lv['vs_last_week_pct']:+d}% so với cùng giờ tuần trước"
+        section("Lượt vào theo giờ hôm nay", sub)
         if not lv["forecast"]:
             empty("Cần ít nhất một tuần dữ liệu cùng thứ để dự báo.")
         elif HAS_PLOTLY:
@@ -184,6 +187,10 @@ def outlook():
             fig.add_scatter(x=f["hour"], y=f["usual"], name=f"Trung bình {lv['history_days']} tuần, cùng thứ",
                             mode="lines", line=dict(color=C["stone"], width=1.5, dash="dot"),
                             hovertemplate="%{x}h · %{y} lượt<extra>Ngày thường</extra>")
+            if f["last_week"].notna().any():
+                fig.add_scatter(x=f["hour"], y=f["last_week"], name="Cùng thứ tuần trước", mode="lines",
+                                line=dict(color=C["teal"], width=1.5),
+                                hovertemplate="%{x}h · %{y} lượt<extra>Tuần trước</extra>")
             fig.add_scatter(x=fut["hour"], y=fut["expected"], name="Dự báo", mode="lines+markers",
                             line=dict(color=C["gold"], width=2), marker=dict(size=5),
                             hovertemplate="%{x}h · khoảng %{y} lượt<extra>Dự báo</extra>")

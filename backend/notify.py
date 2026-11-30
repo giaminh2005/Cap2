@@ -118,3 +118,55 @@ def deliver_document(recipients: List[dict], filename: str, content: bytes, capt
                 status = f"Không gửi được tệp: {e}"
         results.append({"name": r["name"], "channel": "telegram", "status": status})
     return results
+
+
+def _multipart(method: str, data: dict, files: dict):
+    token = telegram_token()
+    if not token:
+        return False, NO_TOKEN
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=data, files=files, timeout=30)
+        d = r.json()
+    except (requests.RequestException, ValueError) as e:
+        return False, f"Không gửi được tệp: {e}"
+    return (True, d["result"]) if d.get("ok") else (False, d.get("description", f"Telegram lỗi {r.status_code}"))
+
+
+def send_photo(chat_id: str, png: bytes, caption: str = "", buttons=None) -> str:
+    """Gui anh (bieu do PNG) kem chu thich HTML (toi da 1024 ky tu) va nut bam."""
+    import json
+    data = {"chat_id": chat_id, "caption": caption[:1024], "parse_mode": "HTML"}
+    markup = keyboard(buttons)
+    if markup:
+        data["reply_markup"] = json.dumps(markup)
+    ok, res = _multipart("sendPhoto", data, {"photo": ("bieu_do.png", png, "image/png")})
+    return "ok" if ok else res
+
+
+def send_file(chat_id: str, filename: str, content: bytes, caption: str = "", mime: str = "application/pdf") -> str:
+    ok, res = _multipart("sendDocument", {"chat_id": chat_id, "caption": caption[:1024], "parse_mode": "HTML"},
+                         {"document": (filename, content, mime)})
+    return "ok" if ok else res
+
+
+def edit_message(chat_id: str, message_id: int, text: str, buttons=None) -> str:
+    """Sua tai cho 1 tin da gui (nut "Cap nhat") thay vi gui them tin moi lam roi doan chat."""
+    params = {"chat_id": chat_id, "message_id": message_id, "text": text, "parse_mode": "HTML",
+              "disable_web_page_preview": True}
+    markup = keyboard(buttons)
+    if markup:
+        params["reply_markup"] = markup
+    ok, res = telegram_api("editMessageText", **params)
+    if not ok and "not modified" in str(res).lower():
+        return "ok"
+    return "ok" if ok else res
+
+
+def deliver_photo(recipients: List[dict], png: bytes, caption: str = "", buttons=None) -> List[dict]:
+    targets = [r for r in recipients if r["channel"] == "telegram"]
+    if not targets and not recipients and TELEGRAM_CHAT_ID:
+        targets = [{"name": "TELEGRAM_CHAT_ID", "channel": "telegram", "address": TELEGRAM_CHAT_ID}]
+    if not png or not telegram_token():
+        return [{"name": r["name"], "channel": "telegram", "status": NO_TOKEN if png else "không có ảnh"} for r in targets]
+    return [{"name": r["name"], "channel": "telegram", "status": send_photo(r["address"], png, caption, buttons)}
+            for r in targets]

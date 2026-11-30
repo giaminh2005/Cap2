@@ -163,8 +163,20 @@ def report_summary(period: str = "day", date: str = "", date_from: str = "", dat
     prev_entries = (db.query(BridgeCrossing).filter(BridgeCrossing.direction == "in", BridgeCrossing.timestamp >= ps_utc,
                                                     BridgeCrossing.timestamp < pe_utc).count())
 
+    same_wd = None
+    if period == "day":                      # C7: so voi cung thu tuan truoc (khach du lich theo tuan ro hon)
+        lw = start - timedelta(days=7)
+        lw_s, lw_e = local_day_range_utc(lw, lw)
+        if partial:
+            lw_e = lw_s + (datetime.utcnow() - s_utc)      # hom nay chua het ngay -> cung so gio
+        same_wd = {"date": lw.strftime("%Y-%m-%d"),
+                   "total_entries": db.query(BridgeCrossing).filter(
+                       BridgeCrossing.direction == "in", BridgeCrossing.timestamp >= lw_s,
+                       BridgeCrossing.timestamp < lw_e).count()}
+
     return {
         "period": period,
+        "same_weekday_last_week": same_wd,
         "previous": {"date_from": p_start.strftime("%Y-%m-%d"), "date_to": p_end.strftime("%Y-%m-%d"),
                      "total_entries": prev_entries, "same_elapsed_days": partial},
         "date_from": start.strftime("%Y-%m-%d"),

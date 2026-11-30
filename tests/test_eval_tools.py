@@ -133,3 +133,30 @@ def test_calibration_never_turns_teen_or_adult_into_small_child(monkeypatch):
     assert age.calibrate_age(20) == 13          # bang noi 5 tuoi, nhung khong keo duoi 13
     assert age.calibrate_age(10) == 10          # da doan < 13 thi theo bang hoac giu nguyen
     assert age.calibrate_age(40) == 31
+
+
+def test_gender_reject_option_picks_smallest_threshold_reaching_target(tmp_path):
+    import eval_demographics as ev
+    recs = []
+    for i in range(200):                    # do tin cay cao -> dung; thap -> sai mot nua
+        conf = 50 + (i % 50)
+        right = conf >= 70 or i % 2 == 0
+        recs.append({"group": ["A", "B"][i % 2], "true_gender": "Man", "pred_gender": "Man" if right else "Woman",
+                     "true_age": -1, "pred_age": -1, "gender_conf": conf})
+    table = ev.reject_table(recs)
+    assert table[0]["min_conf"] == 50 and table[0]["keep_pct"] == 100.0
+    best = ev.choose_gender_threshold(table)
+    assert best is not None and best["gender_acc"] >= 85 and best["keep_pct"] >= 70
+    assert all(r["gender_acc"] < 85 for r in table if r["min_conf"] < best["min_conf"])
+    # tep chi tiet cu (khong co cot do tin cay) -> khong lam gi
+    p = tmp_path / "cu.csv"
+    p.write_text("anh,nhom,gioi_that,gioi_doan\nx.jpg,A,Man,Man\n", encoding="utf-8")
+    assert ev.gender_threshold_from_details(str(p), save=False) == 1
+
+
+def test_engine_gender_threshold_defaults_off(tmp_path):
+    import demographics_engine as de
+    assert de.load_gender_min_conf(str(tmp_path / "khong_co.json")) == 0.0
+    f = tmp_path / "g.json"
+    f.write_text('{"min_conf": 70}', encoding="utf-8")
+    assert de.load_gender_min_conf(str(f)) == 70.0

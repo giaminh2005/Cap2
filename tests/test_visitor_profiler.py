@@ -192,3 +192,40 @@ def test_fast_walker_unknown_when_leaning_result_unsure():
     p.mark_entered(9, 0.2)
     p.step(1.5)
     assert posts[0][1]["gender"] is None         # 60% < 70% (BRULE-06) -> Khong xac dinh
+
+
+class SlowRaceEngine(FakeEngine):
+    """Gioi tinh san sang ngay, khu vuc (luong rieng) toi sau `region_after` lan goi."""
+    race_async = True
+
+    def __init__(self, region_after, **kw):
+        super().__init__(ready_after=1, **kw)
+        self.region_after = region_after
+
+    def update(self, tid, frame, box, keypoints=None, kp_conf=None):
+        r = super().update(tid, frame, box, keypoints, kp_conf)
+        return {**r, "region": "Dong A / Noi dia" if self.calls[tid] >= self.region_after else None, "_seq": self.calls[tid]}
+
+
+def test_waits_briefly_for_async_origin_then_saves_with_it():
+    p, posts = make(SlowRaceEngine(region_after=3))
+    p.observe(1, FRAME, BOX, 0)
+    p.mark_entered(1, 0.1)
+    assert posts == []                           # du gioi tinh nhung khu vuc chua co -> cho
+    p.observe(1, FRAME, BOX, 0.3)
+    p.step(0.3)
+    assert posts == []
+    p.observe(1, FRAME, BOX, 0.5)                # khu vuc toi
+    assert posts[0][1]["origin"] == "Trong nuoc" and posts[0][1]["gender"] == "Woman"
+
+
+def test_async_origin_wait_is_bounded():
+    p, posts = make(SlowRaceEngine(region_after=99))
+    p.observe(1, FRAME, BOX, 0)
+    p.mark_entered(1, 0.1)
+    p.observe(1, FRAME, BOX, 0.5)
+    p.step(0.5)
+    assert posts == []
+    p.observe(1, FRAME, BOX, 1.0)
+    p.step(1.4)                                  # qua ORIGIN_WAIT_SEC -> luu, nguon khach de trong
+    assert posts[0][1]["gender"] == "Woman" and posts[0][1]["origin"] is None

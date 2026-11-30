@@ -111,3 +111,34 @@ Khuyến nghị cho học kỳ: làm **A1 + cổng chất lượng + hiệu ch�
 | Ảnh mơ hồ | — | Dưới 85% chắc chắn thì phân tích thêm ảnh lật gương (TTA), lấy trung bình |
 
 Thanh dưới cửa sổ camera hiện `mặt xx ms`: thời gian một lần phân tích mặt. Hệ thống mặc định ưu tiên sử dụng InsightFace ONNX để đạt độ chính xác cao cho khách châu Á và tự động chuyển sang DeepFace khi môi trường chưa có mô hình ONNX.
+
+## Cập nhật 30/11/2026: ngưỡng tin cậy giới tính, trẻ em, ReID, luồng chủng tộc
+
+### A1. Bỏ kết quả giới tính kém chắc chắn (tùy chọn, đo rồi mới bật)
+
+Kết quả đo FairFace của nhóm cho thấy lỗi Nam↔Nữ **gần đối xứng giữa các nhóm**, nên không có nhóm nào cần chỉnh riêng. Cách cải thiện hợp lý là bỏ phiếu giới tính ở những khung mô hình không chắc chắn.
+
+- `tools/eval_demographics.py` có thêm bảng "Bỏ kết quả kém chắc chắn": với từng ngưỡng 50–95%, cho biết độ chính xác còn lại và còn giữ được bao nhiêu % khách.
+- Ngưỡng được chọn là **ngưỡng nhỏ nhất đạt ≥ 85% đúng mà vẫn giữ ≥ 70% khách**.
+- Lưu ngưỡng (ghi `ai_engine/calibration/gender_threshold.json`):
+  - Đo lại và lưu luôn: `python tools/eval_demographics.py --dataset fairface --save-gender-threshold`
+  - Dùng tệp chi tiết đã có, không chạy lại mô hình: `python tools/eval_demographics.py --gender-threshold-from <tệp _chi_tiet.csv>`
+- **Không có tệp thì camera chạy y như cũ.** Có tệp thì camera chỉ bỏ phiếu **giới tính** của khung kém chắc chắn. Phiếu tuổi giữ nguyên. Muốn tắt thì xóa tệp.
+
+### A2. Trẻ em dưới 10 tuổi
+
+Đo trên bộ dữ liệu: giới tính trẻ dưới 10 tuổi chỉ đúng **56,6% (FairFace)** và **61,3% (UTKFace)**, gần như đoán may rủi. Mô hình còn đoán phần lớn trẻ FairFace là 25–30 tuổi, nên lọc theo tuổi dự đoán chỉ nâng tổng thể từ 77,5% lên 77,9%. Vì vậy **không thêm luật riêng cho trẻ em** (dễ làm sai thêm). Giải pháp thật sự là mô hình được huấn luyện trên FairFace. Trên thực địa, nên đặt camera ngang tầm mặt người lớn để giảm mặt trẻ nhỏ, bị che.
+
+### A3. ReID (nhận lại người sau khi bị che)
+
+- Có thêm cấu hình `ai_engine/trackers/smartcau_botsort_reid.yaml` (BoT-SORT, `with_reid: true`, `model: auto`). Cấu hình này dùng luôn đặc trưng của mô hình YOLO đang chạy, không tải thêm mô hình.
+- Bật bằng cờ `--reid` khi chạy camera, ví dụ `python ai_engine/camera_bridge.py --camera-id 1 --source 0 --reid`. **Mặc định vẫn tắt.**
+- Nên so trước khi dùng thật: `python tools/eval_counting.py --truth <tệp đếm tay.csv>` rồi chạy lại cùng lệnh thêm `--reid --out ketqua_reid`. Chỉ bật nếu sai số thấp hơn và FPS vẫn đủ.
+
+### B6. Mô hình chủng tộc chạy trên luồng riêng
+
+Mô hình nguồn khách (DeepFace race) trước đây chạy chung với phân tích tuổi/giới tính, nên mỗi lần chạy mất khoảng **94 ms**. Nay nó chạy ở luồng riêng (hàng chờ 4 ảnh mặt), phần tuổi/giới tính chỉ còn khoảng **7 ms**. Hồ sơ khách chờ tối đa 1,2 giây để có nguồn khách rồi mới lưu. Muốn quay lại cách cũ: đặt biến môi trường `SMARTCAU_RACE_THREAD=0`.
+
+### Kiểm tra máy trước buổi demo
+
+`python tools/kiem_tra_may.py --camera 0` (thêm `--fix` để tự sửa OpenCV). Lệnh này in từng dòng ĐẠT / CẢNH BÁO / LỖI kèm cách sửa.

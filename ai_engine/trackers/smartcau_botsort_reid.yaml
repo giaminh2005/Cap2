@@ -1,0 +1,15 @@
+# Ban CO ReID cua smartcau_botsort.yaml: them dac trung ngoai hinh de giu ID khi dong nguoi
+# (2 nguoi di sat nhau, bi che). Cham hon ban thuong. Dung: --reid  (hoac --tracker <tep nay>)
+# Do truoc khi dung that:  python tools/eval_counting.py --truth dem_tay.csv --reid --out ketqua_reid
+tracker_type: botsort
+track_high_thresh: 0.35   # nguong tin cay de khop vong 1 (mac dinh 0.25-0.5)
+track_low_thresh: 0.1     # vong 2 voi khung tin cay thap (nguoi bi che 1 phan)
+new_track_thresh: 0.45    # nguong tao ID moi - cao hon de han che ID ao
+track_buffer: 60          # giu ID da mat toi 60 khung (~4 giay o 15 fps)
+match_thresh: 0.8
+fuse_score: true
+gmc_method: sparseOptFlow # bu chuyen dong camera (camera rung nhe)
+proximity_thresh: 0.5
+appearance_thresh: 0.25
+with_reid: true           # dung dac trung ngoai hinh (ReID) de giu dung ID khi 2 nguoi di sat / che nhau
+model: auto               # dung luon dac trung cua YOLO (khong tai them mo hinh)

@@ -36,5 +36,26 @@ def parse_day(s: str) -> datetime:
     return datetime.strptime(s, "%Y-%m-%d")
 
 
+MAX_REPLAY_AGE = timedelta(hours=48)
+
+
+def client_time_utc(value):
+    """Thoi diem camera ghi su kien (UTC, ISO) khi gui BU sau luc mat ket noi may chu.
+    Tra ve datetime UTC (naive) hop le, hoac None (khong co / sai dinh dang / qua cu > 48 gio /
+    o tuong lai > 2 phut do lech dong ho) -> dung gio may chu nhu cu."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        dt = (dt - dt.utcoffset()).replace(tzinfo=None)
+    now = datetime.utcnow()
+    if dt > now + timedelta(minutes=2) or now - dt > MAX_REPLAY_AGE:
+        return None
+    return min(dt, now)
+
+
 def iso(dt):
     return dt.isoformat() if dt else None

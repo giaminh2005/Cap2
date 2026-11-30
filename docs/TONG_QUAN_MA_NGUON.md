@@ -180,9 +180,12 @@ Cap2/
 │   ├── schemas.py                Pydantic đầu vào: VisitEventIn, OccupancyIn, SystemEventIn
 │   ├── security.py               khóa camera, mật khẩu băm, phiên đăng nhập, phân quyền
 │   ├── timeutil.py               giờ Việt Nam ↔ UTC
-│   ├── notify.py                 gọi Telegram Bot API: gửi tin HTML, nút bấm, gửi tệp PDF
-│   ├── messages.py               nội dung mọi tin Telegram (cảnh báo, tình hình, hôm nay, sáng, báo cáo ngày/tuần)
-│   ├── telegram_bot.py           bot 2 chiều: lệnh /tinhhinh /homnay /suco /help, nút "Đã xử lý"
+│   ├── notify.py                 gọi Telegram Bot API: gửi tin HTML, nút bấm, ảnh, tệp PDF, sửa tin tại chỗ
+│   ├── messages.py               nội dung mọi tin Telegram, chia mục (cảnh báo, tình hình, hôm nay, dự báo,
+│   │                             cơ cấu khách, camera, bản tin sáng, báo cáo ngày/tuần)
+│   ├── tele_charts.py            ảnh biểu đồ PNG gửi Telegram (hôm nay theo giờ, 7 ngày, cơ cấu khách)
+│   ├── telegram_bot.py           bot 2 chiều: /menu, /tinhhinh, /homnay, /dubao, /bieudo, /tuan, /cocau,
+│   │                             /suco, /camera, /baocao [ngày | từ đến]; nút bấm, làm mới tại chỗ, "Đã xử lý"
 │   ├── daily_report.py           lịch tự động: báo cáo ngày, bản tin sáng, nhắc nhập vé, báo cáo tuần
 │   ├── sheets_auto.py            tự đồng bộ Google Sheets sau báo cáo ngày
 │   ├── report_export.py          bảng báo cáo, xuất Excel và PDF (font tiếng Việt)
@@ -288,7 +291,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
     - Cả 2 đều hỗ trợ TTA (lật gương lấy trung bình khi độ tin cậy < 85%).
   - **Đường dự phòng** (model không có keypoint): `estimate_demographics_from_person_box` (DeepFace tự tìm mặt trong khung người).
   - `TemporalVoter` bỏ phiếu nhiều khung (≥4 phiếu, tỷ lệ ≥75%, cửa sổ 8 phiếu gần nhất). **Trọng số phiếu = (độ chắc − 50%) / 50%**: phiếu 55% gần như không tính, phiếu 99% tính gần đủ.
-  - Ước lượng chủng tộc (`race`, cho nguồn khách) dùng DeepFace trên khung mặt SCRFD (`age_gender_estimator._race_for_region`), chỉ chạy tới khi đủ `RACE_VOTES = 4` lần cho mỗi người, sau đó chỉ chạy tuổi + giới tính → nhanh hơn. Cần `pip install deepface tf-keras tensorflow` rồi `python tools/sua_opencv.py`; lần đầu tự tải `race_model_single_batch.h5` (~537 MB).
+  - Ước lượng chủng tộc (`race`, cho nguồn khách) dùng DeepFace trên khung mặt SCRFD (`age_gender_estimator._race_for_region`), chạy ở **luồng riêng** `race` (`RACE_THREAD`, tắt bằng `SMARTCAU_RACE_THREAD=0`; nạp sẵn mô hình lúc khởi động) nên giới tính / tuổi không phải chờ: đo trên 6 mặt, 1 lần phân tích 94 ms → 7 ms. `VisitorProfiler` chờ tối đa `ORIGIN_WAIT_SEC = 1,2` giây sau khi vào cầu để có phiếu khu vực rồi mới lưu. Chỉ chạy tới khi đủ `RACE_VOTES = 4` lần cho mỗi người, sau đó chỉ chạy tuổi + giới tính → nhanh hơn. Cần `pip install deepface tf-keras tensorflow` rồi `python tools/sua_opencv.py`; lần đầu tự tải `race_model_single_batch.h5` (~537 MB).
   - HUD hiện `mặt xx ms` = thời gian trung bình một lần phân tích mặt.
 - **Nguồn khách (bật mặc định, tắt bằng `--no-origin`):** DeepFace `race` 6 nhóm → `region_mapping.classify_region_from_deepface_race` (asian → "Dong A / Noi dia"; indian → "Nam A"; white, latino hispanic → "Phuong Tay"; middle eastern, black → "Khac") → `REGION_TO_ORIGIN` ("Dong A / Noi dia" → `Trong nuoc`, còn lại → `Nuoc ngoai`); phải chiếm ≥55% phiếu (`ORIGIN_MIN_SHARE`). Cách bật và kiểm tra từng bước: `docs/AI_CAI_THIEN.md`, mục "Bật / kiểm tra phần nguồn khách".
 - **Lưu:** khi khách **đã qua vạch vào** và kết quả sẵn sàng → `POST /visit_events`. Khách đi nhanh chưa đủ phiếu: có ≥ 2 phiếu và ≥ 70% thì lưu kết quả đang nghiêng về (`lean_gender`). Sau 5 giây vào cầu mà vẫn chưa đủ → lưu "Không xác định" (`_save_unknown`). Khách đi **ra** mà chưa vào → không lưu.
@@ -309,7 +312,8 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 ### 5.8 Camera: tốc độ, mất tín hiệu, nhịp tim (NFR-03)
 - **Nguồn hình:** webcam laptop `0`, webcam USB `1`/`2`, điện thoại `phone:<IP>` (IP Webcam) / `droidcam:<IP>`, `rtsp://...`, tệp video — `camera_backend.resolve_source`; webcam xin 1280x720 (`--cam-res`); luồng mạng mở bằng FFmpeg. Dò camera: `tools/tim_camera.py`. Hướng dẫn: `docs/CAMERA_NGOAI.md`.
 - **Đọc khung mới nhất:** `camera_backend.LatestFrameReader` (luồng `camera-reader`, bỏ khung cũ → hết trễ hình). Chỉ dùng cho webcam / RTSP, không dùng cho tệp video.
-- **Mạng chạy nền:** `camera_bridge.Net` — hàng đợi gửi (`_sender`) + luồng đọc trạng thái / ngưỡng (`_poller`). Mất mạng không làm chậm camera; thanh trên hiện "MẤT KẾT NỐI SERVER".
+- **Mạng chạy nền:** `camera_bridge.Net` — hàng đợi gửi (`_sender`) + luồng đọc trạng thái / ngưỡng (`_poller`). Mất mạng không làm chậm camera; thanh trên hiện "MẤT KẾT NỐI SERVER · giữ n bản tin".
+- **Gửi bù khi mất máy chủ** (`ai_engine/outbox.py`): `/bridge/crossing`, `/visit_events`, `/facade_pass` gửi lỗi kết nối được giữ trong RAM và tệp `ai_engine/outbox/cam<ID>.jsonl` (tắt camera vẫn còn, tối đa 20.000). Máy chủ sống lại → gửi bù **đúng thứ tự**, kèm `client_time` (UTC) để backend lưu đúng giờ (`timeutil.client_time_utc`: bỏ qua nếu cũ hơn 48 giờ hoặc ở tương lai). Lượt của **ngày trước** chỉ ghi lịch sử, không đổi số người trên cầu hôm nay. Không giữ `/occupancy`, nhịp tim, `/system_events` (gửi bù cảnh báo cũ sẽ báo động nhầm). Lỗi mạng chỉ in 30 giây/lần.
 - **Thu nhỏ khung:** `--max-width` (mặc định 1280).
 - **Chữ tiếng Việt:** `camera_ui.TextLayer.render` vẽ từng ô nhỏ bằng Pillow.
 - **HUD:** `draw_hud` — camera, trên cầu x/sức chứa, mức, lượt hôm nay, vào/ra của camera này, mặt tiền, khung/giây, `AI xx ms/khung` hoặc trạng thái nhận diện, gợi ý phím, dải đỏ "QUÁ TẢI" khi Đỏ.
@@ -328,6 +332,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 ### 5.10 Xu hướng, dự báo, thời gian chờ, nhận định (insights)
 - **Tệp:** `backend/routers/insights.py`.
   - `live()`: tốc độ vào / ra 5 phút (`TREND_MIN`), xu hướng tăng / giảm / ổn định, `minutes_to_full`, thời gian chờ khi đầy = (số người vượt + 1) / tốc độ ra (`wait_bucket`: "Dưới 3 phút", "3–5 phút", "Trên 5 phút"), dự báo theo giờ = trung bình cùng thứ 8 tuần trước (`_hourly_profile`) × hệ số đông hôm nay.
+  - `live()` trả thêm `last_week` (từng giờ cùng thứ tuần trước), `today_so_far`, `last_week_same_time`, `vs_last_week_pct`, `staffing` (= `staffing_windows`: giờ còn lại có dự báo ≥ 70% giờ đông nhất và ≥ sức chứa, gộp giờ liền nhau, mức "cao" khi ≥ 3 × sức chứa/giờ; `staffing_text` viết thành câu).
   - `summary()`: các câu nhận định `{tone, title, text}` (lượt hôm nay, so tuần trước, dự báo cao điểm, cầu sắp đầy, cơ cấu khách, sự cố, mặt tiền).
 - **Test:** `test_insights_live_trend_wait_and_forecast`, `test_insights_summary_sentences`, `test_wait_buckets`.
 
@@ -350,15 +355,18 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
   - `status_block`: mức, x/sức chứa, thanh màu, từng chân cầu, xu hướng 5 phút, dự kiến đầy, thời gian chờ, lượt hôm nay, camera, sự cố mở.
   - `event_message`: WARNING, CRITICAL_ALERT (lần đầu / nhắc lại), GROUP_DETECTED, CAMERA_LOST, CAMERA_RESTORED.
   - `incident_closed_message`, `status_message`, `today_message`, `morning_message`, `daily_report_message`, `weekly_message`.
-- **Nút** (`alerts.buttons`): "✅ Đã xử lý" (chỉ khi Đỏ chưa ai nhận), "📍 Tình hình", "📊 Hôm nay", "🖥 Mở trang quản lý" (nếu có `SMARTCAU_WEB_URL`).
+- **Trình bày:** tiêu đề in đậm + giờ nghiêng, các khối có tên cách nhau 1 dòng trống, số kiểu Việt Nam (`num`: 1.234; 3,5), % tăng giảm (`pct_txt`). Thêm `forecast_message` (/dubao), `demographics_message` (chú thích ảnh /cocau), `cameras_message` (/camera).
+- **Ảnh biểu đồ:** `backend/tele_charts.py` — `today_png` (theo giờ: hôm nay, cùng thứ tuần trước, dự báo, vùng nên tăng người), `week_png` (7 ngày so với 7 ngày trước), `demographics_png` (giới tính, tuổi, nguồn khách). Gửi bằng `notify.send_photo` / `deliver_photo`. Báo cáo ngày kèm `report_export.chart_hours_slots`, báo cáo tuần kèm `chart_trend`.
+- **Nút** (`alerts.buttons`): "✅ Đã xử lý" (chỉ khi Đỏ chưa ai nhận), "📍 Tình hình", "📈 Biểu đồ", "☰ Menu", "🖥 Mở trang quản lý" (nếu có `SMARTCAU_WEB_URL`). `notify.edit_message` sửa tin tại chỗ (nút 🔄 Cập nhật).
 - **Test:** `test_rich_telegram_messages_include_live_status`, `test_telegram_connect_and_find_chats`.
 
 ### 5.13 Bot Telegram 2 chiều
 - **Tệp:** `backend/telegram_bot.py` — luồng `telegram-bot` gọi `getUpdates` (long polling 25 giây), `handle_update` xử lý.
-- **Lệnh:** `/tinhhinh` (`/status`), `/homnay` (`/today`), `/suco` (`/incidents`), `/start` `/help` `/trogiup`. Nút: `ack:<id>`, `status`, `today`.
+- **Lệnh** (`ALIASES`, đăng ký với Telegram bằng `set_commands` / `setMyCommands` khi bot khởi động): `/tinhhinh`, `/homnay`, `/bieudo`, `/dubao`, `/cocau`, `/tuan`, `/suco`, `/camera`, `/baocao [ngày] [đến ngày]` (`parse_date_arg`: `25/11`, `25/11/2026`, `2026-11-25`, `homqua`; `report_pdf` dùng `report_summary` day/custom + `to_pdf`), `/menu`, `/start` `/help`. Gõ chữ lạ trong chat riêng → hiện menu.
+- **Nút** (callback): `ack:<id>`, `status`, `refresh` (sửa tại chỗ), `today`, `chart`, `forecast`, `demo`, `demo7`, `week`, `incidents`, `cameras`, `pdf`, `menu`. Hàm chung `_do(action, ...)`; `_Out` gom các cách trả lời (test truyền hàm giả).
 - **Bảo mật:** chỉ chat có trong bảng `recipients` mới xem số liệu / bấm nút; chat lạ nhận lại chat_id để gửi quản trị viên.
 - **Khi bot chạy**, trang Người nhận lấy danh sách chat từ `telegram_bot.SEEN` (vì `getUpdates` chỉ một nơi đọc được) — xem `admin.telegram_chats`.
-- **Test:** `test_telegram_bot_commands_and_ack_button`.
+- **Test:** `test_telegram_bot_commands_and_ack_button`, `test_telegram_menu_charts_and_refresh_in_place`, `test_telegram_report_pdf_for_day_and_range`, `test_new_message_layout_is_sectioned`.
 
 ### 5.14 Người nhận cảnh báo và loại tin (M7 · F6.3)
 - **Loại tin** (`admin.TOPICS`): `red`, `yellow`, `group`, `camera`, `morning`, `ticket`, `daily`, `weekly`, `system`. Mẫu `admin.PRESETS`: Người trực / Quản lý / Tất cả. `Recipient.topics = NULL` = nhận tất cả.
@@ -525,21 +533,25 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | `crowd_counter.py` | `CameraThresholds`, `AlertLevelTracker` |
 | `group_detector.py` | `GroupDetector(min_size=10, hold_sec=10, gap_factor=1.2)`: `_approaching`, `_largest_cluster`, `update`, `current_size` |
 | `visitor_profiler.py` | `GENDER_VI`, `ORIGIN_VI`, `REGION_TO_ORIGIN`, `ORIGIN_MIN_SHARE`, `MIN_EYE_PX=9`, `MIN_SHARPNESS=45.0`, `MIN_BOX_H=130`, `face_quality`, `QUALITY_HINT`, `extract_keypoints`, `AsyncEngine` (luồng nền, `avg_ms`), `_Track`, `VisitorProfiler` (`analyze_interval = 0.12`, `ready_interval = 1.5`, `wants`, `observe`, `mark_entered`, `mark_exited`, `step`, `origin_of`, `label`, `_save`, `_save_unknown`) |
-| `demographics_engine.py` | `CONFIDENCE_THRESHOLD=0.75`, `VOTE_WINDOW=8`, `MIN_VOTES_BEFORE_READY=4`, `_FLIP_MARGIN`, `RACE_VOTES = 4`, `TemporalVoter`, `DemographicsEngine(enable_region)` (`update`: đường keypoint hoặc dự phòng, trọng số phiếu (độ chắc − 50)/50, `last_path`; `forget`), tín hiệu dáng người (`estimate_gender_signal_from_pose`, mặc định tắt) |
+| `demographics_engine.py` | `CONFIDENCE_THRESHOLD=0.75`, `VOTE_WINDOW=8`, `MIN_VOTES_BEFORE_READY=4`, `_FLIP_MARGIN`, `RACE_VOTES = 4`, `RACE_THREAD`, `RACE_QUEUE = 4`, `load_gender_min_conf` (đọc `calibration/gender_threshold.json`, không có tệp = 0 = như cũ), `race_async`, `_submit_race`, `_race_loop`, `_apply_race`, `TemporalVoter`, `DemographicsEngine(enable_region)` (`update`: đường keypoint hoặc dự phòng, trọng số phiếu (độ chắc − 50)/50, `last_path`; `forget`), tín hiệu dáng người (`estimate_gender_signal_from_pose`, mặc định tắt) |
 | `age_gender_estimator.py` | `DEMOGRAPHICS_BACKEND` (mặc định `insightface`, có fallback `deepface`), `_load_insightface`, `_predict_genderage_insightface`, `align_face_for_insightface` (dự phòng khi SCRFD không thấy mặt), `age_to_range`, `_is_fake_full_image_region`, `_apply_clahe`, `DEFAULT_DETECTOR`, `load_age_calibration`, `calibrate_age` (bảng isotonic, `MIN_CALIBRATED_AGE = 13`), `_race_for_region`, `_load_deepface`, `demographics_status`, `estimate_age_gender`, `estimate_demographics_from_person_box`, `FACE_SIZE`, `TTA_BELOW = 85`, `align_face_from_keypoints` (cắt mặt 224×224 cho DeepFace), `_analyze_skip`, `estimate_from_aligned_face`, `annotate_age_gender` |
 | `insight_face.py` | SCRFD `det_500m` + `genderage` chỉ bằng onnxruntime: `load`, `_download` (tự tải `buffalo_s.zip`), `_SCRFD`, `detect_faces`, `crop_for_genderage` (× 1,5, 96×96), `predict_genderage`, `genderage` (lật gương TTA), `analyze`, `head_box_from_keypoints`, `analyze_head` |
+| `outbox.py` | `KEEP_PATHS`, `MAX_ITEMS = 20000`, `OFFLINE` (kết quả gửi khi mất kết nối), `utc_iso`, `Outbox` (`keeps`, `add`, `flush(send)`, tệp `ai_engine/outbox/cam<ID>.jsonl`) |
+| `person_tracking.py` | `DEFAULT_TRACKER` (`trackers/smartcau_botsort.yaml`), `REID_TRACKER` (`trackers/smartcau_botsort_reid.yaml`, cờ `--reid`), `add_tracking_arguments`, `model_for_camera`, `prepare_frame`, `track_people`, `tracked_boxes` |
 | `region_mapping.py` | `classify_region_from_deepface_race` (nhóm `race` của DeepFace → nhóm khu vực) |
 | `buzzer.py` | `trigger_buzzer_signal` (kêu "bíp" và gọi `SMARTCAU_BUZZER_WEBHOOK` nếu có) |
 
 ### 6.6 tools/
 | Tệp | Chạy | Làm gì |
 |---|---|---|
+| `kiem_tra_may.py` | `python tools/kiem_tra_may.py [--api URL] [--camera 0] [--fix] [--no-origin]` | Kiểm tra trước demo: Python, OpenCV, YOLO, InsightFace + hiệu chỉnh tuổi, DeepFace, backend `/health`, camera đang gửi, web, mở thử camera, vạch kẻ, dữ liệu chờ gửi bù; in cách sửa; mã thoát 1 nếu còn lỗi |
+| `sua_opencv.py` | `python tools/sua_opencv.py [--check]` | Gỡ 4 gói OpenCV, cài lại `opencv-python>=4.9,<5`, mở thử cửa sổ |
 | `kiem_tra_mang.py` | `python tools/kiem_tra_mang.py [http://IP:8000]` | `lan_ips`, `port_open`, `server_mode`, `client_mode` |
 | `tim_camera.py` | `python tools/tim_camera.py [phone:<IP> \| droidcam:<IP> \| rtsp://...]` | Dò webcam số 0–5 hoặc thử 1 luồng điện thoại; in độ phân giải, khung/giây, lệnh chạy; lưu ảnh thử vào `tools/anh_camera/` |
 | `simulate_bridge.py` | `python tools/simulate_bridge.py` | Gửi kịch bản vào / ra (`SCENARIO`) tới `/bridge/crossing` |
 | `google_sheets_sync.py` | gọi từ web / `sheets_auto` (hoặc `python tools/google_sheets_sync.py`) | `sync_all(api_base, sheet_id, creds_path)` |
 | `eval_counting.py` | xem `docs/AI_CAI_THIEN.md` | `count_crossings`, `count_presence`, `error_pct`, `write_report` |
-| `eval_demographics.py` | xem `docs/AI_CAI_THIEN.md` | `load_fairface`, `load_utkface`, `evaluate`, `fit_age_calibration`, `deepface_predictor` |
+| `eval_demographics.py` | xem `docs/AI_CAI_THIEN.md` | `load_fairface`, `load_utkface`, `evaluate`, `fit_age_calibration`, `deepface_predictor`, `reject_table` / `choose_gender_threshold` / `save_gender_threshold` (`--save-gender-threshold`, `--gender-threshold-from`) |
 
 ---
 

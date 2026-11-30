@@ -72,6 +72,7 @@ from group_detector import GroupDetector
 from line_crossing import FacadeCounter, LineCrossingCounter, foot_point
 from buzzer import trigger_buzzer_signal
 from person_tracking import add_tracking_arguments, model_for_camera, prepare_frame, track_people, tracked_boxes
+from outbox import OFFLINE, Outbox
 from visitor_profiler import VisitorProfiler, extract_keypoints
 
 API_BASE = os.environ.get("SMARTCAU_API", "http://127.0.0.1:8000")   # doi bang --api khi may chu la may khac
@@ -108,15 +109,23 @@ GREEN, ORANGE, YELLOW = (90, 200, 90), (0, 150, 255), (0, 230, 255)
 
 
 # ------------------------------------------------------------------ API
+_LAST_NET_ERR = [0.0]
+
+
 def _post(path, payload):
     try:
         r = requests.post(f"{API_BASE}{path}", json=payload, headers=_HEADERS, timeout=2)
         if r.status_code == 200:
             return r.json()
         print(f"[API] {path} trả về {r.status_code}: {r.text[:120]}")
+        return None
     except requests.RequestException as e:
-        print(f"[API] Không gửi được {path}: {e}")
-    return None
+        now = time.time()
+        if now - _LAST_NET_ERR[0] >= 30:        # mat mang -> chi bao 30 giay / lan, khong tran man hinh
+            _LAST_NET_ERR[0] = now
+            print(f"[API] Không kết nối được máy chủ {API_BASE} ({type(e).__name__}). "
+                  "Lượt qua vạch / hồ sơ khách được giữ lại để gửi bù.")
+        return OFFLINE
 
 
 def _post_jpeg(path, data):
@@ -140,6 +149,8 @@ def _get(path):
 class Net:
     """Moi lan gui / doc may chu chay o luong nen, vong lap camera khong bao gio phai cho mang.
     - post(): xep hang roi gui lan luot (day hang thi bo ban tin cu nhat).
+    - Mat ket noi may chu: luot qua vach / ho so khach / mat tien duoc giu trong hop thu cho
+      (outbox.py, ghi ra tep) va GUI BU dung thu tu khi may chu song lai -> khong mat so lieu.
     - Luong doc: moi STATE_POLL_SEC doc /bridge/state, moi CONFIG_POLL_SEC doc nguong /config.
     - Luong hinh (tat bang --no-stream): ~12 anh/giay, thu nho + nen JPEG o luong rieng
       roi gui /bridge/stream_frame/<id> de trang "Camera" tren web xem truc tiep."""
@@ -153,6 +164,8 @@ class Net:
         self.alert_threshold = None
         self.ok = True
         self.camera_id = camera_id
+        self.outbox = Outbox(camera_id)
+        self.offline_since = None
         self._frame = None               # khung hinh moi nhat (da ve HUD) cho luong hinh
         self._frame_lock = threading.Lock()
         threading.Thread(target=self._sender, daemon=True, name="net-send").start()
@@ -192,8 +205,25 @@ class Net:
 
     def _sender(self):
         while True:
-            path, payload = self.q.get()
+            try:
+                path, payload = self.q.get(timeout=1.0)
+            except queue.Empty:
+                path = None
+            if len(self.outbox) and self.ok:          # may chu song lai -> gui bu truoc
+                n = self.outbox.flush(_post)
+                if n:
+                    print(f"[CAMERA {self.camera_id}] Đã gửi bù {n} bản tin lúc mất kết nối"
+                          + (f", còn {len(self.outbox)}." if len(self.outbox) else "."))
+            if path is None:
+                continue
+            if Outbox.keeps(path) and len(self.outbox):
+                self.outbox.add(path, payload)       # con hang cho -> xep sau de giu dung thu tu
+                continue
             res = _post(path, payload)
+            if res is OFFLINE:
+                if Outbox.keeps(path):
+                    self.outbox.add(path, payload)
+                continue
             if path == "/bridge/crossing" and res:
                 self.state = res
 
@@ -201,7 +231,12 @@ class Net:
         last_cfg = 0.0
         while True:
             s = _get("/bridge/state")
-            self.ok = s is not None
+            was_ok, self.ok = self.ok, s is not None
+            if was_ok and not self.ok:
+                self.offline_since = time.time()
+                print(f"[CAMERA {self.camera_id}] Mất kết nối máy chủ -> giữ tạm lượt qua vạch / hồ sơ khách để gửi bù.")
+            elif self.ok and not was_ok:
+                self.offline_since = None
             if s:
                 self.state = s
             if time.time() - last_cfg >= CONFIG_POLL_SEC:
@@ -307,7 +342,7 @@ def draw_line_overlay(frame, layer, line: LineCrossingCounter):
 
 
 def draw_hud(frame, layer, cam, state, level, thresholds, local_in, local_out, facade, fps, api_ok, group_size,
-             ai_status=""):
+             ai_status="", pending=0):
     fh, fw = frame.shape[:2]
     onbridge = int(state.get("onbridge", 0))
     big = 19 if fw >= 900 else 16
@@ -321,8 +356,11 @@ def draw_hud(frame, layer, cam, state, level, thresholds, local_in, local_out, f
         layer.text(text, (x, 12), size=big, **kw)
         x += layer.measure(text, big, True)[0] + 22
     if not api_ok:
-        t = "MẤT KẾT NỐI SERVER"
+        t = "MẤT KẾT NỐI SERVER" + (f" · giữ {pending} bản tin" if pending else "")
         layer.text(t, (fw - layer.measure(t, small, True)[0] - 14, 12), size=small, bold=True, bg=(40, 40, 200), pad=4)
+    elif pending:
+        t = f"Đang gửi bù {pending} bản tin"
+        layer.text(t, (fw - layer.measure(t, small, True)[0] - 14, 12), size=small, bold=True, bg=(0, 140, 220), pad=4)
     stats = (f"Hôm nay {state.get('dem', 0)} lượt vào cầu · Camera này: vào {local_in} / ra {local_out} · "
              f"Mặt tiền {facade} · {fps:.0f} khung/giây" + (f" · {ai_status}" if ai_status else ""))
     while layer.measure(stats, small)[0] > fw - 24 and small > 10:
@@ -616,7 +654,8 @@ def main():
         draw_hud(out, layer, cam, state, level, thresholds, local_in, local_out, facade_total, fps, api_ok,
                  groups.current_size, ai_status or (f"AI {ai_ms:.0f} ms/khung"
                                                     + (f" · mặt {profiler.engine.avg_ms:.0f} ms"
-                                                       if profiler is not None and getattr(profiler.engine, "avg_ms", 0) else "")))
+                                                       if profiler is not None and getattr(profiler.engine, "avg_ms", 0) else "")),
+                 pending=len(net.outbox))
         layer.render(out)
         net.stream_frame(out)          # gui len trang Camera tren web (luong rieng nen + gui)
         cv2.imshow(window, out)

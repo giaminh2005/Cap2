@@ -20,7 +20,7 @@ from ..database import get_db
 from ..models import VisitEvent
 from ..schemas import VisitEventIn
 from ..security import require_api_key
-from ..timeutil import iso, local_day_range_utc, local_now, parse_day, to_local
+from ..timeutil import client_time_utc, iso, local_day_range_utc, local_now, parse_day, to_local
 
 router = APIRouter(tags=["F3 - Phan tich khach tham quan"])
 
@@ -44,6 +44,9 @@ def create_visit_event(event: VisitEventIn, db: Session = Depends(get_db)):
     origin = event.origin if event.origin in ORIGINS else None
     row = VisitEvent(track_id=event.track_id, age=event.age, age_range=event.age_range,
                      gender=event.gender, origin=origin, camera_id=event.camera_id)
+    ts = client_time_utc(event.client_time)
+    if ts is not None:
+        row.timestamp = ts
     db.add(row)
     db.commit()
     return {"saved": True, "id": row.id}

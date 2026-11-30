@@ -72,6 +72,7 @@ def test_engine_uses_keypoint_path_weights_confidence_and_stops_race(monkeypatch
     monkeypatch.setattr(age, "DEMOGRAPHICS_BACKEND", "deepface")
     fake = FakeDF(man=97.0)
     monkeypatch.setattr(age, "_load_deepface", lambda: fake)
+    monkeypatch.setattr(de, "RACE_THREAD", False)                 # dem so lan goi race, khong co luong nen
     eng = de.DemographicsEngine(enable_region=True)
     f, kp, conf = _frame_with_eyes((300, 200), (340, 200), (320, 215))
     for _ in range(6):
