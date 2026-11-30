@@ -190,13 +190,21 @@ def load_age_calibration(path: str = _CALIB_FILE):
     return _AGE_CALIB
 
 
+MIN_CALIBRATED_AGE = 13.0
+
+
 def calibrate_age(age: int) -> int:
     if age is None or age < 0 or _AGE_CALIB is None:
         return age
     a, b = _AGE_CALIB
     if isinstance(a, list):
         import numpy as np
-        return int(round(min(95, max(1, float(np.interp(age, a, b))))))
+        mapped = float(np.interp(age, a, b))
+        # Khong keo 1 nguoi bi doan >= 13 tuoi xuong duoi 13: UTKFace co rat nhieu anh em be nen bang
+        # hoc "18-21 tuoi -> ~5 tuoi"; o chan cau khach chu yeu la nguoi lon, lam vay se bien thanh nien
+        # thanh tre em. Do tren FairFace: nguoi lon bi doan thanh tre em 14 -> 1, do chinh xac gan nhu giu nguyen.
+        mapped = max(mapped, min(float(age), MIN_CALIBRATED_AGE))
+        return int(round(min(95, max(1, mapped))))
     return int(round(min(95, max(1, a * age + b))))
 
 
