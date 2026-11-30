@@ -161,6 +161,8 @@ python -m pytest tests -q
 
 Script đo dùng chung với camera cấu hình YOLO mặc định `yolov8n-pose.pt`, `conf=0.35`, `imgsz=640`, khung tối đa rộng `1280` pixel và `smartcau_botsort.yaml`. Nếu lệnh camera có `--no-demographics`, dùng cùng cờ để chọn `yolov8n.pt`. Nếu camera có tham số tùy chỉnh, truyền cùng giá trị cho `--model`, `--conf`, `--imgsz`, `--max-width` và `--tracker`. [Kết quả đo ba video](sample_data/eval_counting_ketqua.md)
 
+Kết quả đo nhận diện mới nhất (30/11/2026, 2.000 ảnh mỗi tập): giới tính đúng 85,7% trên UTKFace (đạt) và 77,5% trên FairFace; nhóm tuổi đúng 36,6% / 33,8%; chênh lệch nhóm 9,0 / 14,8 điểm. Các chỉ tiêu chưa đạt được ghi là **hạn chế đã biết**, xem [docs/AI_CAI_THIEN.md](docs/AI_CAI_THIEN.md#hạn-chế-đã-biết-chốt-30112026) và [FairFace](sample_data/ketqua_nhan_dien_fairface.md), [UTKFace](sample_data/ketqua_nhan_dien_utkface.md).
+
 Để đo lại, tạo CSV đếm tay với các cột `video,true_in,true_out,line`. Đường dẫn video tương đối tính từ thư mục chứa CSV, đường dẫn tệp vạch tương đối tính từ thư mục gốc dự án. Để trống `line` để dùng vạch mặc định.
 
 ```powershell
