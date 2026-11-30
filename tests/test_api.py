@@ -596,3 +596,43 @@ def test_ticket_negative_rejected():
     """TC-X04: so ve khong duoc am."""
     r = client.post("/tickets", headers=ADMIN, json={"date": "2026-02-01", "hour": None, "ticket_count": -5})
     assert r.status_code == 400 and r.json()["detail"] == "Số vé không được âm."
+
+
+# ------------------------------------------------------------- gui bu khi camera mat ket noi
+def test_replayed_crossing_and_visit_keep_camera_time():
+    from backend.database import SessionLocal
+    from backend.models import VisitEvent
+    from backend.routers.bridge import BridgeCrossing
+
+    t = (datetime.utcnow() - timedelta(minutes=10)).replace(microsecond=0)
+    before = client.get("/bridge/state").json()["dem"]
+    r = client.post("/bridge/crossing", json={"camera_id": 1, "direction": "in", "track_id": 4242,
+                                              "client_time": t.isoformat() + "Z"})
+    assert r.status_code == 200 and r.json()["dem"] == before + 1
+    client.post("/visit_events", json={"track_id": 4242, "gender": "Man", "age_range": "25-34",
+                                       "client_time": t.isoformat() + "Z"})
+    with SessionLocal() as db:
+        row = db.query(BridgeCrossing).filter(BridgeCrossing.track_id == 4242).one()
+        assert row.timestamp == t and row.local_time == t + timedelta(hours=7)
+        assert db.query(VisitEvent).filter(VisitEvent.track_id == 4242).one().timestamp == t
+    _cross(1, "out")
+
+
+def test_replayed_crossing_from_previous_day_does_not_touch_today_count():
+    from backend.database import SessionLocal
+    from backend.routers.bridge import BridgeCrossing
+
+    st = client.get("/bridge/state").json()
+    t = datetime.utcnow() - timedelta(hours=30)
+    r = client.post("/bridge/crossing", json={"camera_id": 2, "direction": "in", "track_id": 4343,
+                                              "client_time": t.isoformat() + "Z"}).json()
+    assert r.get("replayed") and (r["dem"], r["onbridge"]) == (st["dem"], st["onbridge"])
+    with SessionLocal() as db:
+        assert db.query(BridgeCrossing).filter(BridgeCrossing.track_id == 4343).count() == 1
+
+
+def test_bad_or_future_client_time_falls_back_to_server_time():
+    from backend.timeutil import client_time_utc
+    assert client_time_utc(None) is None and client_time_utc("hom qua") is None
+    assert client_time_utc((datetime.utcnow() + timedelta(hours=1)).isoformat()) is None
+    assert client_time_utc((datetime.utcnow() - timedelta(days=5)).isoformat()) is None

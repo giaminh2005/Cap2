@@ -8,3 +8,6 @@ config/
 tools/anh_camera/
 ai_engine/models/
 .DS_Store
+
+# Hop thu cho cua camera (du lieu gui bu khi mat ket noi may chu)
+ai_engine/outbox/

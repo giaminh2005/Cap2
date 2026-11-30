@@ -63,6 +63,9 @@ thuc te khi test camera that) ===
    ket qua thuc te da ghi nhan.
 """
 
+import os
+import queue
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Deque, Dict, Optional, Tuple
@@ -75,6 +78,11 @@ CONFIDENCE_THRESHOLD = 0.75   # Tang tu 0.70 -> 0.75: chi chot khi do tin cay >=
 VOTE_WINDOW = 8                # Tang tu 6 -> 8: lay cua so 8 phieu gan nhat
 MIN_VOTES_BEFORE_READY = 4     # Tang tu 3 -> 4: can it nhat 4 phieu chat luong tot moi bat dau chot
 RACE_VOTES = 4                 # du 4 lan uoc luong khu vuc thi thoi chay "race" cho nguoi do (nhanh hon)
+# Mo hinh chung toc (DeepFace, TensorFlow) nang nhat trong chuoi nhan dien. Chay no o LUONG RIENG de
+# gioi tinh / tuoi (InsightFace ~ vai ms) khong phai cho -> camera muot hon khi dong khach.
+# Dat SMARTCAU_RACE_THREAD=0 de chay chung 1 luong nhu cu.
+RACE_THREAD = os.environ.get("SMARTCAU_RACE_THREAD", "1") != "0"
+RACE_QUEUE = 4                 # toi da 4 khuon mat cho uoc luong khu vuc; day thi bo qua (lan sau gui lai)
 _FLIP_MARGIN = 0.15            # ket qua moi phai thang ket qua da chot >= 15% moi duoc doi (smoothing)
 
 # Tin hieu phu tu ty le vai/hong CHI duoc cong vao khi DeepFace that su
@@ -329,6 +337,13 @@ class DemographicsEngine:
         self.voter = TemporalVoter()
         self._race_n: Dict[int, int] = {}     # so lan da uoc luong khu vuc cho moi track
         self.last_path = ""                   # "keypoint" (nhanh) | "detector" (du phong)
+        self._lock = threading.RLock()        # voter dung chung giua luong gioi tinh va luong khu vuc
+        self._race_pending = set()
+        self._race_q = None
+        self.race_ms = 0.0                    # thoi gian trung binh 1 lan uoc luong khu vuc
+        if enable_region and RACE_THREAD:
+            self._race_q = queue.Queue(maxsize=RACE_QUEUE)
+            threading.Thread(target=self._race_loop, daemon=True, name="race").start()
         if enable_region:
             print(
                 "[DemographicsEngine] DA BAT tinh nang uoc luong KHU VUC (Phase 3).\n"
@@ -356,7 +371,10 @@ class DemographicsEngine:
                 info = {"age": age_v, "age_range": _age.age_to_range(age_v), "gender": hit["gender"],
                         "gender_confidence": hit["gender_confidence"], "race_probs": None}
                 if want_race:
-                    info["race_probs"] = _age._race_for_region(frame, hit["bbox"])
+                    if self._race_q is not None:
+                        self._submit_race(track_id, frame, hit["bbox"])
+                    else:
+                        info["race_probs"] = _age._race_for_region(frame, hit["bbox"])
                 size_w = face_size_weight(hit.get("eye_px"))
                 self.last_path = "scrfd"
         if info is None:
@@ -373,6 +391,11 @@ class DemographicsEngine:
                 info = estimate_demographics_from_person_box(frame, box, include_race=want_race)
                 self.last_path = "detector"
 
+        with self._lock:
+            self._vote(track_id, info, size_w, want_race, keypoints, kp_conf)
+            return self.voter.result(track_id)
+
+    def _vote(self, track_id, info, size_w, want_race, keypoints, kp_conf):
         if info["gender"] is not None:
             # Trong so = muc "chac chan" (50% -> 0, 100% -> 1): ket qua 55% gan nhu khong duoc tinh,
             # truoc day 55% van co trong so 0.55 gan bang 99% -> de bi keo sai.
@@ -388,10 +411,7 @@ class DemographicsEngine:
                 self.voter.add_age_vote(track_id, info["age_range"], info["age"], weight=df_conf)
 
             if want_race and info.get("race_probs"):
-                region, region_conf = classify_region_from_deepface_race(info.get("race_probs"))
-                if region is not None:
-                    self._race_n[track_id] = self._race_n.get(track_id, 0) + 1
-                    self.voter.set_region(track_id, region, region_conf)
+                self._apply_race(track_id, info.get("race_probs"))
 
             # Tin hieu pose CHI duoc cong them khi DA BAT (_POSE_SIGNAL_ENABLED,
             # mac dinh TAT - xem "SUA LOI LAN 5" dau file) VA DeepFace con mo
@@ -408,8 +428,61 @@ class DemographicsEngine:
                     # tin hieu PHU, khong duoc "nang" ngang DeepFace.
                     self.voter.add_vote(track_id, pose_gender, pose_conf * 0.5)
 
-        return self.voter.result(track_id)
+    # ---------------------------------------------------------- khu vuc (luong rieng)
+    @property
+    def race_async(self) -> bool:
+        return self._race_q is not None
+
+    def _apply_race(self, track_id: int, race_probs) -> None:
+        region, region_conf = classify_region_from_deepface_race(race_probs)
+        if region is None:
+            return
+        with self._lock:
+            if track_id in self._race_n or track_id in self.voter._tracks:
+                self._race_n[track_id] = self._race_n.get(track_id, 0) + 1
+                self.voter.set_region(track_id, region, region_conf)
+
+    def _submit_race(self, track_id: int, frame, bbox) -> None:
+        if track_id in self._race_pending:
+            return                                  # dang cho ket qua lan truoc cua nguoi nay
+        x1, y1, x2, y2 = [int(round(v)) for v in bbox]
+        h, w = frame.shape[:2]
+        m = int(0.15 * max(x2 - x1, y2 - y1))
+        bx1, by1 = max(0, x1 - m), max(0, y1 - m)
+        crop = frame[by1:min(h, y2 + m), bx1:min(w, x2 + m)].copy()   # copy nho: frame goc se bi ve HUD
+        if crop.size == 0:
+            return
+        try:
+            self._race_q.put_nowait((track_id, crop, (x1 - bx1, y1 - by1, x2 - bx1, y2 - by1)))
+            self._race_pending.add(track_id)
+        except queue.Full:
+            pass
+
+    def _race_loop(self):
+        import time as _t
+
+        import numpy as np
+
+        import age_gender_estimator as _age
+        try:                                   # nap san mo hinh (TensorFlow ~ vai giay) truoc khi co khach
+            _age._race_for_region(np.zeros((64, 64, 3), np.uint8), (0, 0, 64, 64))
+        except Exception:
+            pass
+        while True:
+            track_id, crop, bbox = self._race_q.get()
+            try:
+                t0 = _t.time()
+                probs = _age._race_for_region(crop, bbox)
+                ms = (_t.time() - t0) * 1000
+                self.race_ms = ms if not self.race_ms else 0.8 * self.race_ms + 0.2 * ms
+                if probs:
+                    self._apply_race(track_id, probs)
+            except Exception as e:     # 1 mat loi khong lam dung luong
+                print(f"[nhận diện] Lỗi ước lượng khu vực: {e}")
+            finally:
+                self._race_pending.discard(track_id)
 
     def forget(self, track_id: int):
-        self.voter.forget(track_id)
-        self._race_n.pop(track_id, None)
+        with self._lock:
+            self.voter.forget(track_id)
+            self._race_n.pop(track_id, None)

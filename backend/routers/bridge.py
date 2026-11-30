@@ -50,7 +50,7 @@ from sqlalchemy.orm import Session
 from ..database import Base, get_db
 from ..models import get_state, log_audit
 from ..security import current_principal, require_api_key, require_roles
-from ..timeutil import iso, local_now
+from ..timeutil import LOCAL_UTC_OFFSET, client_time_utc, iso, local_now
 
 router = APIRouter(prefix="/bridge", tags=["F1 - Dem khach tren cau (2 camera)"])
 
@@ -111,6 +111,7 @@ class CrossingIn(BaseModel):
     camera_id: int
     direction: str          # "in" | "out"
     track_id: Optional[int] = None
+    client_time: Optional[str] = None   # UTC ISO: luot qua vach camera gui BU sau khi mat ket noi
 
 
 # ------------------------------------------------------------------ tien ich
@@ -147,10 +148,19 @@ def record_crossing(ev: CrossingIn, db: Session = Depends(get_db)):
     if ev.direction not in ("in", "out"):
         raise HTTPException(status_code=400, detail="direction phải là 'in' hoặc 'out'.")
 
+    replay_utc = client_time_utc(ev.client_time)
     with _LOCK:
         now_local = _local_now()
         st = _get_bridge_state(db)
         _roll_day(st, now_local.strftime("%Y-%m-%d"))
+        if replay_utc is not None:
+            ev_local = replay_utc + LOCAL_UTC_OFFSET
+            if ev_local.date() != now_local.date():
+                # Luot cua NGAY TRUOC gui bu: chi ghi vao lich su, khong dong vao so nguoi tren cau hom nay
+                db.add(BridgeCrossing(timestamp=replay_utc, local_time=ev_local, camera_id=ev.camera_id,
+                                      direction=ev.direction, track_id=ev.track_id, onbridge_after=None))
+                db.commit()
+                return {**_state_json(st), "reset": False, "replayed": True}
 
         delta = 1 if ev.direction == "in" else -1
         if ev.camera_id == 1:
@@ -168,7 +178,9 @@ def record_crossing(ev: CrossingIn, db: Session = Depends(get_db)):
         st.updated_at = datetime.utcnow()
 
         get_state(db).current_count = onbridge   # dong bo cho dashboard / bang LED
-        db.add(BridgeCrossing(local_time=now_local, camera_id=ev.camera_id,
+        db.add(BridgeCrossing(timestamp=replay_utc or datetime.utcnow(),
+                              local_time=(replay_utc + LOCAL_UTC_OFFSET) if replay_utc else now_local,
+                              camera_id=ev.camera_id,
                               direction=ev.direction, track_id=ev.track_id,
                               onbridge_after=onbridge))
         db.commit()

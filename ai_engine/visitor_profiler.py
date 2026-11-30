@@ -30,6 +30,10 @@ UNKNOWN_AGE = "Khong xac dinh"
 REGION_TO_ORIGIN = {"Dong A / Noi dia": "Trong nuoc", "Phuong Tay": "Nuoc ngoai",
                     "Nam A": "Nuoc ngoai", "Khac": "Nuoc ngoai"}
 ORIGIN_MIN_SHARE = 0.55   # nhom khu vuc phai chiem >= 55% trong so phieu moi ket luan
+# Mo hinh khu vuc chay o LUONG RIENG (demographics_engine.RACE_THREAD) nen co the ra ket qua cham hon
+# gioi tinh. Da du phieu gioi tinh ma chua co phieu khu vuc -> cho them toi da ORIGIN_WAIT_SEC giay
+# sau khi vao cau (van dang thay nguoi) roi moi luu, de khong mat cot nguon khach.
+ORIGIN_WAIT_SEC = 1.2
 # Nguoi di NHANH: da vao cau / ra khoi khung hinh ma chua du so phieu de chot -> van luu ket qua dang
 # nghieng ve NEU da co >= FAST_MIN_VOTES phieu va do tin cay >= FAST_MIN_CONF (bang nguong 70% cua
 # BRULE-06). Duoi muc nay van ghi "Khong xac dinh" nhu cu.
@@ -144,6 +148,10 @@ class AsyncEngine:
                 self.q.put(("update", tid, (frame, box, keypoints, kp_conf)))   # frame khong bi ve len -> khong can copy
             return self.results.get(tid) or {"ready": False, "n_votes": 0, "_seq": 0}
 
+    @property
+    def race_async(self) -> bool:
+        return bool(getattr(self.engine, "race_async", False))
+
     def peek(self, tid) -> Optional[dict]:
         """Ket qua moi nhat cua 1 track, KHONG gui them yeu cau phan tich."""
         with self.lock:
@@ -204,7 +212,10 @@ class VisitorProfiler:
             t = self._tracks[tid] = _Track(first_seen=now, last_seen=now)
         t.last_seen = now
         # Da chot ket qua (cho qua vach) -> phan tich thua hon de nhuong DeepFace cho nguoi khac
-        interval = self.ready_interval if t.info and t.info.get("ready") else self.analyze_interval
+        # (con dang cho phieu khu vuc tu luong rieng thi van phan tich deu de nhan ket qua do)
+        settled = t.info and t.info.get("ready") and (
+            not self.with_origin or t.region_votes or not getattr(self.engine, "race_async", False))
+        interval = self.ready_interval if settled else self.analyze_interval
         if t.done or now - t.last_analyzed < interval:
             return
         t.last_analyzed = now
@@ -222,8 +233,14 @@ class VisitorProfiler:
         region, conf = t.info.get("region"), float(t.info.get("region_confidence") or 0)
         if region and fresh:
             t.region_votes[region] = t.region_votes.get(region, 0.0) + max(conf, 0.05)
-        if t.entered_at is not None and t.info.get("ready"):
+        if t.entered_at is not None and t.info.get("ready") and self._origin_settled(t, now):
             self._save(tid, t)
+
+    def _origin_settled(self, t: _Track, now: float) -> bool:
+        """Co the luu ngay chua: khong uoc luong nguon khach / da co phieu khu vuc / cho du lau."""
+        if not self.with_origin or t.region_votes or not getattr(self.engine, "race_async", False):
+            return True
+        return t.entered_at is not None and now - t.entered_at >= ORIGIN_WAIT_SEC
 
     def mark_entered(self, tid: int, now: float):
         t = self._tracks.get(tid)
@@ -234,7 +251,7 @@ class VisitorProfiler:
         if t.done:
             return
         t.entered_at = now
-        if t.info and t.info.get("ready"):
+        if t.info and t.info.get("ready") and self._origin_settled(t, now):
             self._save(tid, t)
 
     def mark_exited(self, tid: int):
@@ -246,6 +263,9 @@ class VisitorProfiler:
 
     def step(self, now: float):
         for tid, t in list(self._tracks.items()):
+            if t.entered_at is not None and not t.done and t.info and t.info.get("ready") \
+                    and self._origin_settled(t, now):
+                self._save(tid, t)
             if t.entered_at is not None and not t.done:
                 if now - t.entered_at >= self.give_up_sec or now - t.last_seen >= self.gone_sec:
                     self._save_best_effort(tid, t)

@@ -17,6 +17,7 @@ class VisitEventIn(BaseModel):
     gender: Optional[str] = None
     origin: Optional[str] = None          # "Trong nuoc" | "Nuoc ngoai" | None
     camera_id: Optional[int] = None
+    client_time: Optional[str] = None     # UTC ISO, camera gui bu sau khi mat ket noi
 
 
 class OccupancyIn(BaseModel):

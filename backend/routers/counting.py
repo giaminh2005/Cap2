@@ -23,7 +23,7 @@ from ..database import Base, get_db
 from ..models import OccupancySnapshot, VisitEvent, get_config, get_state
 from ..schemas import OccupancyIn
 from ..security import require_api_key
-from ..timeutil import iso, local_day_range_utc, local_now, parse_day, to_local
+from ..timeutil import client_time_utc, iso, local_day_range_utc, local_now, parse_day, to_local
 
 router = APIRouter(tags=["F1 - Giam sat luong khach"])
 
@@ -39,6 +39,7 @@ class FacadePass(Base):
 class FacadeIn(BaseModel):
     camera_id: Optional[int] = None
     count: int = 1
+    client_time: Optional[str] = None
 
 
 @router.post("/occupancy", dependencies=[Depends(require_api_key)])
@@ -108,8 +109,9 @@ def occupancy_history(minutes: int = 60, limit: int = 5000, db: Session = Depend
 
 @router.post("/facade_pass", dependencies=[Depends(require_api_key)])
 def facade_pass(payload: FacadeIn = FacadeIn(), db: Session = Depends(get_db)):
+    ts = client_time_utc(payload.client_time) or datetime.utcnow()
     for _ in range(max(1, min(payload.count, 100))):
-        db.add(FacadePass(camera_id=payload.camera_id))
+        db.add(FacadePass(camera_id=payload.camera_id, timestamp=ts))
     db.commit()
     return {"saved": True}
 
