@@ -26,8 +26,8 @@ def walk(counter, tid, ys, x=0.5, t0=0.0):
 def test_default_line_down_is_in_up_is_out():
     """Vach ngang giua hinh, phia cau = nua duoi: di xuong = VAO, di len = RA."""
     c = LineCrossingCounter()
-    assert walk(c, 1, [0.2, 0.4, 0.6, 0.8]) == ["in"]
-    assert walk(c, 2, [0.9, 0.6, 0.4, 0.1]) == ["out"]
+    assert walk(c, 1, [0.2, 0.4, 0.6, 0.8, 0.85, 0.9, 0.9]) == ["in"]
+    assert walk(c, 2, [0.9, 0.6, 0.4, 0.1, 0.1, 0.1, 0.1]) == ["out"]
 
 
 def test_first_sighting_is_not_a_crossing():
@@ -39,22 +39,29 @@ def test_first_sighting_is_not_a_crossing():
 def test_jitter_on_the_line_counts_once():
     """Dung lac qua lac lai sat vach (trong vung dem) chi tinh 1 lan."""
     c = LineCrossingCounter(min_dist=0.03)
-    ys = [0.3, 0.49, 0.51, 0.49, 0.52, 0.48, 0.51, 0.7]
+    ys = [0.3, 0.49, 0.51, 0.49, 0.52, 0.48, 0.51, 0.7, 0.7, 0.7, 0.7]
     assert walk(c, 1, ys) == ["in"]
 
 
 def test_in_then_back_out():
     c = LineCrossingCounter()
-    assert walk(c, 1, [0.2, 0.7, 0.2]) == ["in", "out"]
+    assert walk(c, 1, [0.2] + [0.7] * 4 + [0.2] * 4) == ["in", "out"]
+
+
+def test_flicker_across_line_is_not_counted():
+    """Khung nguoi giat qua vach 0,1-0,2 giay roi quay lai (chan bi cat, bi che) -> khong dem vao + ra gia."""
+    c = LineCrossingCounter()
+    assert walk(c, 1, [0.2, 0.7, 0.7, 0.2, 0.2, 0.2]) == []
+    assert walk(c, 2, [0.2, 0.7, 0.7, 0.7, 0.7, 0.7]) == ["in"]   # o yen phia cau >= 0,3 giay -> dem
 
 
 def test_drawn_line_and_bridge_side_any_orientation():
     """Vach doc, phia cau ben PHAI: di tu trai sang phai = VAO."""
-    c = LineCrossingCounter(p1=(0.5, 0.0), p2=(0.5, 1.0), bridge_point=(0.9, 0.5))
+    c = LineCrossingCounter(p1=(0.5, 0.0), p2=(0.5, 1.0), bridge_point=(0.9, 0.5), confirm_sec=0)
     events = [c.update(1, (x, 0.5), i) for i, x in enumerate([0.1, 0.3, 0.7, 0.9])]
     assert [e for e in events if e] == ["in"]
     # dao chieu 2 dau vach khong lam doi y nghia (phia cau van ben phai)
-    c2 = LineCrossingCounter(p1=(0.5, 1.0), p2=(0.5, 0.0), bridge_point=(0.9, 0.5))
+    c2 = LineCrossingCounter(p1=(0.5, 1.0), p2=(0.5, 0.0), bridge_point=(0.9, 0.5), confirm_sec=0)
     events = [c2.update(1, (x, 0.5), i) for i, x in enumerate([0.1, 0.3, 0.7, 0.9])]
     assert [e for e in events if e] == ["in"]
 

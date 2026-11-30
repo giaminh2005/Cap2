@@ -267,7 +267,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 ### 5.1 Đếm người qua vạch bằng 2 camera (M1)
 - **Làm gì:** mỗi chân cầu 1 camera; khách bước qua vạch từ ngoài vào là "vào", ngược lại là "ra".
 - **Quy tắc:** vào → `num_k += 1`, `dem += 1`; ra → `num_k −= 1`; `onbridge = num1 + num2`; nếu `onbridge <= 0` → `num1 = num2 = 0` (chống âm do camera bỏ sót); sang ngày mới `dem = 0` (`_roll_day`). Có khóa `_LOCK` để 2 camera gửi cùng lúc không lệch số.
-- **Nhận diện vào / ra:** điểm chân = giữa cạnh dưới khung người (`foot_point`); dấu khoảng cách tới vạch đổi từ âm sang dương = vào (`LineCrossingCounter.update`, có chống rung).
+- **Nhận diện vào / ra:** điểm chân = giữa cạnh dưới khung người (`foot_point`); dấu khoảng cách tới vạch đổi từ âm sang dương = vào (`LineCrossingCounter.update`, có chống rung: vùng đệm `min_dist = 0.03` quanh vạch, và phải ở yên phía mới liên tục `confirm_sec = 0.3` giây mới tính, nên khung người "giật" qua vạch rồi quay lại không sinh cặp vào + ra giả).
 - **Tệp:** `ai_engine/camera_bridge.py` (vòng lặp chính, gửi `/bridge/crossing`, cập nhật số tạm thời trên màn hình), `ai_engine/line_crossing.py`, `backend/routers/bridge.py::record_crossing`, `_roll_day`, `_state_json`.
 - **API:** `POST /bridge/crossing`, `GET /bridge/state`, `POST /bridge/reset` (quản lý), `GET /bridge/stats`.
 - **CSDL:** `bridge_state` (1 dòng, id=1), `bridge_crossings`, `occupancy_state.current_count`.
@@ -550,7 +550,7 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | `camera_bridge.py` | Hằng: `API_BASE`, `STATE_POLL_SEC=1`, `CONFIG_POLL_SEC=15`, `REPORT_SEC=2`, `HEARTBEAT_SEC=5`, `ALERT_REPEAT_SEC=180`, `RECONNECT_SEC=3`, `OPENCV_FIX_MSG`, `MACHINE`, `LEVEL_VI`, `LEVEL_BGR`. Hàm: `_post`, `_get` (gọi HTTP đồng bộ, timeout 2 giây), lớp `Net` (gửi / đọc nền), `_line_path`, `load_line`, `draw_line_setup`, `draw_line_overlay`, `draw_hud`, `parse_args`, `main` (mở camera `open_src`, nạp DeepFace, tạo `VisitorProfiler`, vòng lặp: đọc khung → thu nhỏ → YOLO track → từng người: vạch / mặt tiền / nhóm / hồ sơ → gửi sự kiện → HUD → phím) |
 | `camera_backend.py` | `_pick_backend_for_platform` (Windows `CAP_DSHOW`, Linux `CAP_V4L2`, macOS `CAP_AVFOUNDATION`), `PHONE_APPS`, `resolve_source` (gõ tắt `phone:`/`droidcam:`/IP), `is_network_source`, `open_camera` (webcam xin 1280x720; luồng mạng dùng `CAP_FFMPEG`), `LatestFrameReader` |
 | `camera_ui.py` | `draw_person_box`, font `_FONT_CANDIDATES`, `vietnamese_text_supported`, `TextLayer` (`text`, `measure`, `render`), `panel_lines` |
-| `line_crossing.py` | `LineCrossingCounter` (`p1`, `p2`, `bridge_point`, `signed_distance`, `update`, `save`, `load`), `foot_point`, `FacadeCounter` (`update`, `mark_crossed`, `collect`) |
+| `line_crossing.py` | `LineCrossingCounter` (`p1`, `p2`, `bridge_point`, `min_dist = 0.03`, `confirm_sec = 0.3`, `signed_distance`, `update`, `save`, `load`), `foot_point`, `FacadeCounter` (`update`, `mark_crossed`, `collect`) |
 | `crowd_counter.py` | `CameraThresholds`, `AlertLevelTracker` |
 | `group_detector.py` | `GroupDetector(min_size=10, hold_sec=10, gap_factor=1.2)`: `_approaching`, `_largest_cluster`, `update`, `current_size` |
 | `visitor_profiler.py` | `GENDER_VI`, `ORIGIN_VI`, `REGION_TO_ORIGIN`, `ORIGIN_MIN_SHARE`, `MIN_EYE_PX=9`, `MIN_SHARPNESS=45.0`, `MIN_BOX_H=130`, `face_quality`, `QUALITY_HINT`, `extract_keypoints`, `AsyncEngine` (luồng nền, `avg_ms`), `_Track`, `VisitorProfiler` (`analyze_interval = 0.12`, `ready_interval = 1.5`, `wants`, `observe`, `mark_entered`, `mark_exited`, `step`, `origin_of`, `label`, `_save`, `_save_unknown`) |
@@ -781,7 +781,7 @@ SQLite `backend/smartcau.db` hoặc PostgreSQL (Supabase) đặt trong `.env` (`
 
 ## 11. Kiểm thử
 
-Chạy: `pytest -q` (106 test). `tests/test_api.py` dùng CSDL trong bộ nhớ và thay `notify.deliver*` bằng hàm ghi vào danh sách `SENT` / `DOCS` (không gửi Telegram thật).
+Chạy: `pytest -q` (107 test). `tests/test_api.py` dùng CSDL trong bộ nhớ và thay `notify.deliver*` bằng hàm ghi vào danh sách `SENT` / `DOCS` (không gửi Telegram thật).
 
 | Tệp test | Kiểm tra |
 |---|---|

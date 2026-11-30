@@ -142,3 +142,10 @@ Mô hình nguồn khách (DeepFace race) trước đây chạy chung với phân
 ### Kiểm tra máy trước buổi demo
 
 `python tools/kiem_tra_may.py --camera 0` (thêm `--fix` để tự sửa OpenCV). Lệnh này in từng dòng ĐẠT / CẢNH BÁO / LỖI kèm cách sửa.
+
+## Cập nhật 30/11/2026 (tối): đo lại đếm vào / ra, ReID không giúp
+
+- Đo trên 3 video mẫu (`sample_data/eval_counting.csv`): **có ReID và không ReID cho kết quả giống hệt** (dong.mp4 đều 7 vào / 7 ra). Lỗi không nằm ở việc mất ID, nên không cần `--reid`, vốn chậm hơn nhiều trên máy yếu.
+- Nguyên nhân chính: vạch `sample_data/eval_counting_line.json` nằm ở 93% chiều cao hình, sát mép dưới. Chân người đi gần camera bị cắt ở mép hình, khung người "giật" qua vạch rồi quay lại, sinh cặp vào + ra giả.
+- Sửa: `LineCrossingCounter.confirm_sec = 0.3`, chỉ tính qua vạch khi điểm chân ở yên phía mới liên tục 0,3 giây. Kết quả: sai số trung bình lượt vào 13,9% → **8,3%**, lượt ra 33,3% → **25%**. Camera chậm đi 0,3 giây khi báo một lượt, không đáng kể.
+- Lượt ra dong.mp4 còn 6 so với 4 đếm tay: 4 người đi vào khung từ mép phải phía dưới vạch rồi đi lên, hệ thống tính là qua vạch. Cần đếm tay lại theo đúng vạch đỏ (`python tools/xem_dem_video.py`) hoặc kẻ vạch giữa sàn cầu (khoảng 75–80% chiều cao hình) rồi đếm tay lại, dùng video 3–5 phút như sổ UAT yêu cầu.
