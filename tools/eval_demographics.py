@@ -146,9 +146,37 @@ def fit_age_calibration(records):
         return None
     a = sum((p - mx) * (t - my) for p, t in pairs) / var
     b = my - a * mx
+    points = isotonic_age_points(pairs)
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+
+    def mapped(p):
+        import numpy as np
+        return min(95, max(1, float(np.interp(p, xs, ys))))
     before = sum(abs(p - t) for p, t in pairs) / n
-    after = sum(abs(min(95, max(1, a * p + b)) - t) for p, t in pairs) / n
-    return {"a": round(a, 4), "b": round(b, 3), "n": n, "mae_before": round(before, 2), "mae_after": round(after, 2)}
+    after = sum(abs(mapped(p) - t) for p, t in pairs) / n
+    return {"a": round(a, 4), "b": round(b, 3), "points": points, "n": n,
+            "mae_before": round(before, 2), "mae_after": round(after, 2)}
+
+
+def isotonic_age_points(pairs):
+    """Bang hieu chinh DON DIEU tuoi_mo_hinh -> tuoi_that: trung vi tuoi that cho moi tuoi du doan, roi
+    ep tang dan (Pool Adjacent Violators). Sua duoc ca 2 dau (tre em bi doan 20-30 tuoi, nguoi gia bi doan
+    tre) ma duong thang khong lam duoc. Tra ve [[tuoi_du_doan, tuoi_that], ...]."""
+    import statistics
+    by = {}
+    for p, t in pairs:
+        by.setdefault(round(float(p), 1), []).append(t)
+    blocks = [[statistics.median(v), len(v), [x]] for x, v in sorted(by.items())]
+    i = 0
+    while i < len(blocks) - 1:
+        if blocks[i][0] > blocks[i + 1][0]:
+            a, b = blocks[i], blocks[i + 1]
+            blocks[i] = [(a[0] * a[1] + b[0] * b[1]) / (a[1] + b[1]), a[1] + b[1], a[2] + b[2]]
+            del blocks[i + 1]
+            i = max(0, i - 1)
+        else:
+            i += 1
+    return [[x, round(v, 2)] for v, _, xs in blocks for x in xs]
 
 
 def deepface_predictor(with_origin):
@@ -235,10 +263,36 @@ def write_details(path, records, edges):
                         "" if not found or r["pred_age"] < 0 else abs(r["pred_age"] - r["true_age"])])
 
 
+def save_calibration(cal, dataset):
+    import age_gender_estimator as age
+    path = os.path.join(ROOT, "ai_engine", "calibration", "age_calibration.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({**cal, "dataset": dataset, "backend": age.DEMOGRAPHICS_BACKEND,
+                   "pipeline": age.PIPELINE_VERSION,
+                   "created": datetime.now().isoformat(timespec="seconds")}, f, indent=1)
+    return path
+
+
+def calibrate_from_details(path):
+    recs = []
+    with open(path, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if r.get("tuoi_doan") and r.get("tuoi_that"):
+                recs.append({"pred_age_value": float(r["tuoi_doan"]), "true_age_value": float(r["tuoi_that"])})
+    cal = fit_age_calibration(recs)
+    if cal is None:
+        print("Không đủ dữ liệu (cần ≥ 30 ảnh có tuổi) để học hiệu chỉnh.")
+        return 1
+    out = save_calibration(cal, os.path.basename(path))
+    print(f"Đã lưu hiệu chỉnh tuổi ({cal['n']} ảnh, sai số TB {cal['mae_before']} → {cal['mae_after']} tuổi) → {out}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Đo độ chính xác giới tính / tuổi / công bằng (FR-09, NFR-08)")
-    ap.add_argument("--dataset", choices=("fairface", "utkface"), required=True)
-    ap.add_argument("--images", required=True, help="Thư mục ảnh")
+    ap.add_argument("--dataset", choices=("fairface", "utkface"))
+    ap.add_argument("--images", help="Thư mục ảnh")
     ap.add_argument("--labels", help="Tệp nhãn CSV (bắt buộc với FairFace)")
     ap.add_argument("--limit", type=int, default=1000, help="Số ảnh lấy ngẫu nhiên (0 = tất cả)")
     ap.add_argument("--seed", type=int, default=50)
@@ -247,7 +301,14 @@ def main(argv=None):
     ap.add_argument("--save-calibration", action="store_true",
                     help="Hoc he so hieu chinh tuoi va luu vao ai_engine/calibration/age_calibration.json "
                          "(camera tu dung lan chay sau). Nen dung UTKFace vi co tuoi chinh xac.")
+    ap.add_argument("--calibrate-from", metavar="CHITIET_CSV",
+                    help="Hoc hieu chinh tuoi tu tep _chitiet.csv cua 1 lan do TRUOC (khong hieu chinh), "
+                         "khong can chay lai nhan dien. Vd: --calibrate-from ketqua_nhan_dien_utkface_chitiet.csv")
     args = ap.parse_args(argv)
+    if args.calibrate_from:
+        return calibrate_from_details(args.calibrate_from)
+    if not args.dataset or not args.images:
+        ap.error("cần --dataset và --images (hoặc chỉ --calibrate-from)")
 
     if args.dataset == "fairface":
         if not args.labels:
@@ -279,14 +340,8 @@ def main(argv=None):
         if cal is None:
             print("Không đủ dữ liệu (cần ≥ 30 ảnh tìm thấy mặt) để học hiệu chỉnh tuổi.")
         else:
-            path = os.path.join(ROOT, "ai_engine", "calibration", "age_calibration.json")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            import age_gender_estimator as age
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({**cal, "dataset": args.dataset, "backend": age.DEMOGRAPHICS_BACKEND,
-                           "pipeline": age.PIPELINE_VERSION,
-                           "created": datetime.now().isoformat(timespec="seconds")}, f, indent=2)
-            print(f"\nĐã lưu hiệu chỉnh tuổi: tuổi = {cal['a']} × tuổi_mô_hình + {cal['b']} "
+            path = save_calibration(cal, args.dataset)
+            print(f"\nĐã lưu hiệu chỉnh tuổi (bảng {len(cal['points'])} điểm, đơn điệu) "
                   f"(sai số tuyệt đối TB {cal['mae_before']} → {cal['mae_after']} tuổi trên {cal['n']} ảnh) → {path}\n"
                   "Chạy lại script KHÔNG có --save-calibration (trên tập ảnh khác) để đo kết quả sau hiệu chỉnh.")
     v = result["verdict"]
