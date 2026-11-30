@@ -113,3 +113,15 @@ def test_fit_age_calibration_fixes_regression_to_mean():
     assert abs(cal["a"] - 2.0) < 1e-6 and abs(cal["b"] + 30) < 1e-6
     assert cal["mae_after"] < 0.01 < cal["mae_before"]
     assert ed.fit_age_calibration(recs[:10]) is None
+
+
+def test_isotonic_calibration_fixes_children_and_stays_monotonic():
+    # mo hinh doan tre em (1-9 tuoi) thanh ~25 tuoi, nguoi lon dung
+    recs = [{"true_age_value": t, "pred_age_value": 24 + t * 0.2} for t in range(1, 10) for _ in range(5)]
+    recs += [{"true_age_value": t, "pred_age_value": t} for t in range(30, 70) for _ in range(5)]
+    cal = ed.fit_age_calibration(recs)
+    xs = [x for x, _ in cal["points"]]
+    ys = [y for _, y in cal["points"]]
+    assert ys == sorted(ys) and xs == sorted(xs)
+    import numpy as np
+    assert np.interp(24.2, xs, ys) < 3 and abs(np.interp(50, xs, ys) - 50) < 1

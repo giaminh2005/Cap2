@@ -179,8 +179,13 @@ def load_age_calibration(path: str = _CALIB_FILE):
             print("[Hiệu chỉnh tuổi] Bỏ qua age_calibration.json (học từ cách nhận diện cũ / mô hình khác). "
                   "Học lại: python tools/eval_demographics.py --dataset utkface ... --save-calibration")
             return None
-        _AGE_CALIB = (float(d["a"]), float(d["b"]))
-    except (OSError, ValueError, KeyError):
+        pts = d.get("points")
+        if pts:
+            # Bang tuoi_mo_hinh -> tuoi_that (don dieu, hoc tren UTKFace) - chinh xac hon duong thang
+            _AGE_CALIB = ([float(x) for x, _ in pts], [float(y) for _, y in pts])
+        else:
+            _AGE_CALIB = (float(d["a"]), float(d["b"]))
+    except (OSError, ValueError, KeyError, TypeError):
         _AGE_CALIB = None
     return _AGE_CALIB
 
@@ -189,6 +194,9 @@ def calibrate_age(age: int) -> int:
     if age is None or age < 0 or _AGE_CALIB is None:
         return age
     a, b = _AGE_CALIB
+    if isinstance(a, list):
+        import numpy as np
+        return int(round(min(95, max(1, float(np.interp(age, a, b))))))
     return int(round(min(95, max(1, a * age + b))))
 
 
