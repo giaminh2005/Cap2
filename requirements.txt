@@ -1,5 +1,7 @@
 # ===== SmartCau AI — thu vien can cai =====
 # Cai:  pip install -r requirements.txt   (trong moi truong ao .venv, Python 3.10–3.12)
+# SAU MOI LAN pip install (nhat la deepface / ultralytics) chay:  python tools/sua_opencv.py
+#   (deepface hay cai kem opencv-contrib-python-headless 5.x -> camera khong mo duoc cua so)
 
 # --- Camera + AI (ai_engine/) ---
 opencv-python>=4.9,<5      # KHONG dung OpenCV 5 / ban "headless": khong mo duoc cua so camera

@@ -89,8 +89,11 @@ RECONNECT_SEC = 3.0
 OPENCV_FIX_MSG = """
 [LỖI] OpenCV {ver} trên máy này không mở được cửa sổ camera.
 Nguyên nhân: đang cài lẫn bản OpenCV 5 hoặc bản "headless" (không có giao diện),
-thường do pip cài kèm khi cài DeepFace / YOLO. Cách sửa (chạy trong .venv):
+thường do pip cài kèm khi cài DeepFace / YOLO. Cách sửa NHANH (chạy trong .venv):
 
+  python tools/sua_opencv.py
+
+Hoặc sửa tay:
   1) pip uninstall -y opencv-python opencv-python-headless opencv-contrib-python opencv-contrib-python-headless
      (chạy lại lệnh này đến khi cả 4 gói đều báo "not installed")
   2) pip install --force-reinstall --no-deps "opencv-python>=4.9,<5"

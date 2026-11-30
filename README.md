@@ -12,6 +12,7 @@ Dùng Python 3.11 hoặc 3.12. Chạy các lệnh từ thư mục gốc `Cap2/`.
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python tools/sua_opencv.py
 ```
 
 **macOS**
@@ -20,7 +21,10 @@ python -m pip install -r requirements.txt
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+python tools/sua_opencv.py
 ```
+
+`tools/sua_opencv.py` kiểm tra OpenCV có mở được cửa sổ camera không. DeepFace hay cài kèm OpenCV 5 bản không có giao diện; lệnh này tự gỡ và cài lại OpenCV 4. Chạy lại lệnh này sau mỗi lần `pip install`.
 
 Mở hai terminal, kích hoạt `.venv` ở mỗi terminal, rồi chạy backend trước và web sau.
 
@@ -82,7 +86,7 @@ python ai_engine/camera_bridge.py --camera-id 2 --source 1
 - Nhận diện cơ cấu khách bật mặc định và dùng YOLOv8n-Pose để lấy điểm mốc cơ thể. Dùng `--no-demographics` để chỉ đếm người, `--no-origin` để bỏ ước lượng nguồn khách hoặc `--no-stream` để tắt truyền hình ảnh lên web.
 - Nếu backend đặt `SMARTCAU_API_KEY`, truyền cùng giá trị qua `--api-key` hoặc biến môi trường trong terminal camera. Công cụ giả lập đọc khóa từ biến môi trường.
 
-Để ước lượng giới tính và tuổi, hệ thống ưu tiên InsightFace qua ONNX Runtime (dò mặt SCRFD `det_500m.onnx` + `genderage.onnx`). Hai tệp này nằm trong `ai_engine/models/buffalo_s/` hoặc `~/.insightface/models/buffalo_s/`; thiếu thì camera tự tải `buffalo_s.zip`. DeepFace là phương án dự phòng và dùng để ước lượng nhóm nguồn khách: cần `pip install deepface tf-keras tensorflow`, lần chạy đầu tự tải mô hình chủng tộc (~537 MB). Có thể chọn DeepFace bằng biến môi trường `SMARTCAU_DEMOGRAPHICS_BACKEND=deepface` trên máy camera. Nếu bộ nhận diện không khởi tạo được, camera vẫn chạy phần đếm.
+Để ước lượng giới tính và tuổi, hệ thống ưu tiên InsightFace qua ONNX Runtime (dò mặt SCRFD `det_500m.onnx` + `genderage.onnx`). Hai tệp này nằm trong `ai_engine/models/buffalo_s/` hoặc `~/.insightface/models/buffalo_s/`; thiếu thì camera tự tải `buffalo_s.zip`. DeepFace là phương án dự phòng và dùng để ước lượng nhóm nguồn khách: cần `pip install deepface tf-keras tensorflow` (rồi chạy `python tools/sua_opencv.py`), lần chạy đầu tự tải mô hình chủng tộc (~537 MB). Có thể chọn DeepFace bằng biến môi trường `SMARTCAU_DEMOGRAPHICS_BACKEND=deepface` trên máy camera. Nếu bộ nhận diện không khởi tạo được, camera vẫn chạy phần đếm.
 
 Nhãn **Trong nước/châu Á** và **Quốc tế** là ước lượng theo nhóm khu vực (bật sẵn; muốn có số liệu này thì **đừng** thêm `--no-origin`). Hướng dẫn bật và kiểm tra: [docs/AI_CAI_THIEN.md](docs/AI_CAI_THIEN.md). Hồ sơ khách lưu các nhãn ước lượng, với mục **Không xác định** khi thiếu tín hiệu đủ tin cậy. Khung hình xem trực tiếp được giữ tạm trong bộ nhớ.
 
