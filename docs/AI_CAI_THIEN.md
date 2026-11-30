@@ -58,6 +58,7 @@ Cách gộp: DeepFace trả 6 nhóm (`asian`, `indian`, `black`, `white`, `middl
 | UTKFace 2000 ảnh | 85,7% (đạt) | 33% | 72% |
 | FairFace 2000 ảnh, trước hiệu chỉnh | 77,5% | 27% | 67% |
 | FairFace 2000 ảnh, sau hiệu chỉnh (có chặn dưới 13 tuổi) | 77,5% | 33,8% | 74,6% |
+| UTKFace 2000 ảnh, đo lại 20:34 30/11 (bản chốt) | 85,7% (đạt) | 36,6% | 74,9% |
 
 Chênh lệch giữa các nhóm khách (NFR-08) còn khoảng 14,8 điểm. Sai nhiều nhất ở trẻ dưới 10 tuổi. Nếu tuổi vẫn dưới 55% thì bước tiếp theo là mô hình huấn luyện trên FairFace (B3).
 
@@ -149,3 +150,23 @@ Mô hình nguồn khách (DeepFace race) trước đây chạy chung với phân
 - Nguyên nhân chính: vạch `sample_data/eval_counting_line.json` nằm ở 93% chiều cao hình, sát mép dưới. Chân người đi gần camera bị cắt ở mép hình, khung người "giật" qua vạch rồi quay lại, sinh cặp vào + ra giả.
 - Sửa: `LineCrossingCounter.confirm_sec = 0.3`, chỉ tính qua vạch khi điểm chân ở yên phía mới liên tục 0,3 giây. Kết quả: sai số trung bình lượt vào 13,9% → **8,3%**, lượt ra 33,3% → **25%**. Camera chậm đi 0,3 giây khi báo một lượt, không đáng kể.
 - Lượt ra dong.mp4 còn 6 so với 4 đếm tay: 4 người đi vào khung từ mép phải phía dưới vạch rồi đi lên, hệ thống tính là qua vạch. Cần đếm tay lại theo đúng vạch đỏ (`python tools/xem_dem_video.py`) hoặc kẻ vạch giữa sàn cầu (khoảng 75–80% chiều cao hình) rồi đếm tay lại, dùng video 3–5 phút như sổ UAT yêu cầu.
+
+## Hạn chế đã biết (chốt 30/11/2026)
+
+Nhóm quyết định **giữ InsightFace buffalo_s** (nhanh, chạy được trên laptop, không ảnh hưởng đếm người trực tiếp) và ghi các chỉ tiêu dưới đây là **hạn chế đã biết**, không sửa trong MVP. Số liệu đo bằng `tools/eval_demographics.py`, 2.000 ảnh mỗi tập, tệp kết quả: `sample_data/ketqua_nhan_dien_fairface.md`, `sample_data/ketqua_nhan_dien_utkface.md`.
+
+| Chỉ tiêu | Yêu cầu | FairFace (20:20 30/11) | UTKFace (20:34 30/11) | Kết luận |
+|---|---|---|---|---|
+| FR-09 giới tính đúng | ≥ 85% | 77,5% | **85,7%** | Đạt trên UTKFace, chưa đạt trên FairFace |
+| FR-09 nhóm tuổi đúng nhóm | ≥ 55% | 33,8% | 36,6% | Hạn chế đã biết |
+| FR-09 nhóm tuổi lệch ≤ 1 nhóm | ≥ 85% | 74,6% | 74,9% | Hạn chế đã biết |
+| NFR-08 chênh lệch giới tính giữa các nhóm | ≤ 5 điểm | 14,8 điểm | 9,0 điểm | Hạn chế đã biết |
+| Độ phủ (tìm thấy mặt) | tham khảo | 99,9% | 100% | |
+
+Tham khảo: hệ thống ghi kết quả độ tin cậy dưới 75% là "Không xác định" (BRULE-06). Nếu chỉ tính các kết quả có độ tin cậy ≥ 75% thì giới tính đúng 82,4% (FairFace, giữ 79,7% số mặt) và 88,5% (UTKFace, giữ 89,8%). Con số này chỉ để tham khảo, không thay số nghiệm thu ở bảng trên.
+
+Ảnh hưởng và cách xử lý tạm:
+- Tỷ lệ giới tính trên trang Cơ cấu khách dùng được để xem xu hướng; **nhóm tuổi chỉ nên đọc ở mức rộng** (trẻ em / thanh niên / trung niên / cao tuổi), không dùng từng nhóm 10 tuổi để ra quyết định. Sai nhiều nhất ở trẻ dưới 10 tuổi.
+- Chênh lệch giữa các nhóm khách (NFR-08) nghĩa là tỷ lệ Nam/Nữ của khách Đông Á, Đông Nam Á, châu Phi kém chính xác hơn khách châu Âu, Trung Đông (FairFace: 72,8–74,0% so với 78,3–87,6%).
+- Không ảnh hưởng đếm người, cảnh báo Vàng/Đỏ, đối chiếu vé (các chức năng này không dùng tuổi / giới tính).
+- Hướng nâng cấp sau MVP: mô hình huấn luyện trên FairFace (mục B3), đo lại bằng đúng lệnh trên trước khi thay.
