@@ -24,6 +24,8 @@ CHAY (tu thu muc goc):
     python tools/eval_counting.py --truth sample_data/eval_counting.csv --no-demographics
     python tools/eval_counting.py --truth sample_data/eval_presence.csv --presence
 Dung cac tham so --model, --conf, --imgsz, --max-width, --tracker giong lenh camera.
+Chay nhanh hon: --buoc-khung 3 (chi xu ly 1/3 so khung; video 60 khung/giay -> 20 khung/giay, gan voi
+camera that). Do tren worker-zone-detection.mp4: buoc 1, 2, 3, 4 cho cung moc vao/ra, nhanh hon ~3 lan.
 Ket qua gom .md, .csv va _events.csv (moc video cho tung luot qua vach).
 """
 
@@ -82,7 +84,7 @@ def _relative_path(path, base):
 
 
 def count_crossings(video, line_file, model_name, conf=DEFAULT_CONF, *, imgsz=DEFAULT_IMGSZ,
-                    max_width=DEFAULT_MAX_WIDTH, tracker=DEFAULT_TRACKER, events=None):
+                    max_width=DEFAULT_MAX_WIDTH, tracker=DEFAULT_TRACKER, events=None, step=1):
     import cv2
     from ultralytics import YOLO
 
@@ -97,6 +99,9 @@ def count_crossings(video, line_file, model_name, conf=DEFAULT_CONF, *, imgsz=DE
         fps = cap.get(cv2.CAP_PROP_FPS) or 15
         frame_i = 0
         while True:
+            for _ in range(max(1, step) - 1):   # --buoc-khung: bo qua khung, grab khong giai ma anh
+                if cap.grab():
+                    frame_i += 1
             ok, frame = cap.read()
             if not ok:
                 break
@@ -152,6 +157,8 @@ def write_report(path_base, mode, rows, summary, model_name, *, tracking=None, e
     if tracking is not None:
         lines.append(f"- Cấu hình YOLO: `conf={tracking.conf}`, `imgsz={tracking.imgsz}`, "
                      f"`max_width={tracking.max_width}` (0 = giữ nguyên khung hình).")
+        if getattr(tracking, "buoc_khung", 1) > 1:
+            lines.append(f"- Chỉ xử lý 1 trong {tracking.buoc_khung} khung hình (`--buoc-khung {tracking.buoc_khung}`).")
         if mode == "crossing":
             tracker = _relative_path(tracking.tracker, ROOT) if os.path.isabs(tracking.tracker) else tracking.tracker
             lines.append(f"- Tracker: `{tracker}`. Các kết quả dùng vạch của từng video trong CSV đếm tay.")
@@ -182,6 +189,8 @@ def main(argv=None):
     add_tracking_arguments(ap)
     ap.add_argument("--no-demographics", action="store_true",
                     help="Chọn mô hình đếm người như camera chạy --no-demographics (yolov8n.pt)")
+    ap.add_argument("--buoc-khung", type=int, default=1,
+                    help="Chỉ xử lý 1 trong N khung để chạy nhanh hơn (video 60 khung/giây: 3 = 20 khung/giây)")
     ap.add_argument("--out", default=None, help="Đường dẫn tệp kết quả (không có đuôi)")
     args = ap.parse_args(argv)
 
@@ -208,7 +217,7 @@ def main(argv=None):
                 video_events = []
                 p_in, p_out = count_crossings(video, _resolve(line, ROOT) if line else None, args.model, args.conf,
                                               imgsz=args.imgsz, max_width=args.max_width, tracker=args.tracker,
-                                              events=video_events)
+                                              events=video_events, step=args.buoc_khung)
                 events.extend({**event, "video": video_label} for event in video_events)
                 rows.append({"video": video_label, "true_in": int(r["true_in"]), "true_out": int(r["true_out"]),
                              "pred_in": p_in, "pred_out": p_out})
