@@ -43,7 +43,7 @@ Tài liệu này rà soát toàn bộ chuỗi xử lý AI, chỉ ra điểm yế
 
 Phần này **bật sẵn**: chỉ cần chạy camera **không** có cờ `--no-origin`.
 
-1. Cài thư viện (một lần): `pip install deepface tf-keras tensorflow`. Lần chạy đầu DeepFace tự tải mô hình chủng tộc `race_model_single_batch.h5` (~537 MB) vào `C:\Users\<tên>\.deepface\weights\`; cần mạng, chờ vài phút.
+1. Cài thư viện (một lần): `pip install deepface tf-keras tensorflow`, **rồi chạy ngay** `python tools/sua_opencv.py` (DeepFace hay cài kèm OpenCV 5 bản không có cửa sổ, lệnh này tự gỡ và cài lại OpenCV 4). Máy đã có DeepFace rồi thì bỏ qua bước này. Lần chạy đầu DeepFace tự tải mô hình chủng tộc `race_model_single_batch.h5` (~537 MB) vào `C:\Users\<tên>\.deepface\weights\`; cần mạng, chờ vài phút.
 2. Chạy camera bình thường, ví dụ `python ai_engine/camera_bridge.py --camera-id 1 --source 0`. Terminal phải in dòng `Nhận diện giới tính, tuổi (...), trong nước/châu Á - quốc tế: BẬT.` Nếu dòng này thiếu đoạn "trong nước/châu Á - quốc tế" là lệnh đang có `--no-origin`.
 3. Đứng trước camera: dòng thứ 3 dưới khung người hiện **Trong nước/châu Á** hoặc **Quốc tế** (khi chưa đủ phiếu thì để trống).
 4. Đi qua vạch vào: hồ sơ lưu cột `origin` = `Trong nuoc` / `Nuoc ngoai` (hoặc trống nếu chưa chắc). Xem ở trang **Cơ cấu khách** (biểu đồ nguồn khách) và **Lịch sử lượt khách** (cột + bộ lọc nguồn khách).

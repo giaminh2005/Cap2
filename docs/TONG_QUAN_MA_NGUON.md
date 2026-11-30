@@ -102,6 +102,7 @@ Chạy từ **thư mục gốc dự án** (có `backend/`, `frontend/`, `ai_engi
 | Web quản lý | `streamlit run frontend/app.py --server.address 0.0.0.0` | 8501 |
 | Camera chân cầu 1 (gửi mức cảnh báo) | `python ai_engine/camera_bridge.py --camera-id 1 --source 0 --api http://<IP>:8000` | — |
 | Camera chân cầu 2 | `python ai_engine/camera_bridge.py --camera-id 2 --source 0 --api http://<IP>:8000` | — |
+| Sửa lỗi OpenCV không mở được cửa sổ camera | `python tools/sua_opencv.py` (`--check` chỉ kiểm tra) | — |
 | Kiểm tra mạng nhiều máy | `python tools/kiem_tra_mang.py` (máy chủ) / `python tools/kiem_tra_mang.py http://<IP>:8000` (máy khác) | — |
 | Giả lập khách qua cầu (không cần camera) | `python tools/simulate_bridge.py` | — |
 | Kiểm thử | `pytest -q` | — |
@@ -287,7 +288,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
     - Cả 2 đều hỗ trợ TTA (lật gương lấy trung bình khi độ tin cậy < 85%).
   - **Đường dự phòng** (model không có keypoint): `estimate_demographics_from_person_box` (DeepFace tự tìm mặt trong khung người).
   - `TemporalVoter` bỏ phiếu nhiều khung (≥4 phiếu, tỷ lệ ≥75%, cửa sổ 8 phiếu gần nhất). **Trọng số phiếu = (độ chắc − 50%) / 50%**: phiếu 55% gần như không tính, phiếu 99% tính gần đủ.
-  - Ước lượng chủng tộc (`race`, cho nguồn khách) dùng DeepFace trên khung mặt SCRFD (`age_gender_estimator._race_for_region`), chỉ chạy tới khi đủ `RACE_VOTES = 4` lần cho mỗi người, sau đó chỉ chạy tuổi + giới tính → nhanh hơn. Cần `pip install deepface tf-keras tensorflow`; lần đầu tự tải `race_model_single_batch.h5` (~537 MB).
+  - Ước lượng chủng tộc (`race`, cho nguồn khách) dùng DeepFace trên khung mặt SCRFD (`age_gender_estimator._race_for_region`), chỉ chạy tới khi đủ `RACE_VOTES = 4` lần cho mỗi người, sau đó chỉ chạy tuổi + giới tính → nhanh hơn. Cần `pip install deepface tf-keras tensorflow` rồi `python tools/sua_opencv.py`; lần đầu tự tải `race_model_single_batch.h5` (~537 MB).
   - HUD hiện `mặt xx ms` = thời gian trung bình một lần phân tích mặt.
 - **Nguồn khách (bật mặc định, tắt bằng `--no-origin`):** DeepFace `race` 6 nhóm → `region_mapping.classify_region_from_deepface_race` (asian → "Dong A / Noi dia"; indian → "Nam A"; white, latino hispanic → "Phuong Tay"; middle eastern, black → "Khac") → `REGION_TO_ORIGIN` ("Dong A / Noi dia" → `Trong nuoc`, còn lại → `Nuoc ngoai`); phải chiếm ≥55% phiếu (`ORIGIN_MIN_SHARE`). Cách bật và kiểm tra từng bước: `docs/AI_CAI_THIEN.md`, mục "Bật / kiểm tra phần nguồn khách".
 - **Lưu:** khi khách **đã qua vạch vào** và kết quả sẵn sàng → `POST /visit_events`. Khách đi nhanh chưa đủ phiếu: có ≥ 2 phiếu và ≥ 70% thì lưu kết quả đang nghiêng về (`lean_gender`). Sau 5 giây vào cầu mà vẫn chưa đủ → lưu "Không xác định" (`_save_unknown`). Khách đi **ra** mà chưa vào → không lưu.
