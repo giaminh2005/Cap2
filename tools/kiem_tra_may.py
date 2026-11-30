@@ -3,7 +3,7 @@ tools/kiem_tra_may.py  —  Kiem tra 1 luot moi thu TRUOC KHI DEMO / truoc ca tr
 ================================================================================
 In bang Dat / Canh bao / Loi kem CACH SUA cho tung muc:
     Python, OpenCV (co cua so), mo hinh YOLO, InsightFace ONNX, DeepFace (nguon khach),
-    may chu backend, web, camera, vach ke, hop thu cho (du lieu chua gui bu).
+    co so du lieu (do tre qua mang), may chu backend, web, camera, vach ke, hop thu cho (du lieu chua gui bu).
 
 CHAY (trong .venv, o thu muc Cap2):
     python tools/kiem_tra_may.py                       # may chu chay tren chinh may nay
@@ -174,6 +174,52 @@ def check_backend(rep, api):
         pass
 
 
+def db_round_trip(url: str, n: int = 5):
+    """(ms mo ket noi, ms trung vi 1 truy van SELECT 1) toi CSDL."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import NullPool
+    args = {"connect_timeout": 8} if url.startswith("postgresql") else {}
+    eng = create_engine(url, poolclass=NullPool, connect_args=args)
+    try:
+        t0 = time.time()
+        with eng.connect() as c:
+            connect_ms = (time.time() - t0) * 1000
+            times = []
+            for _ in range(n):
+                t = time.time()
+                c.execute(text("SELECT 1"))
+                times.append((time.time() - t) * 1000)
+        return connect_ms, sorted(times)[len(times) // 2]
+    finally:
+        eng.dispose()
+
+
+def check_database(rep):
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(os.path.join(ROOT, ".env"))
+    except ImportError:
+        pass
+    url = os.environ.get("SMARTCAU_DATABASE_URL", "")
+    if not url or url.startswith("sqlite"):
+        rep.add("Cơ sở dữ liệu", OK, "SQLite trên máy này (nhanh, không qua mạng)")
+        return
+    host = url.split("@", 1)[-1].split("/", 1)[0]
+    try:
+        connect_ms, q_ms = db_round_trip(url)
+    except Exception as e:
+        rep.add("Cơ sở dữ liệu", FAIL, f"{host}: {str(e).splitlines()[0][:120]}",
+                "Kiểm tra SMARTCAU_DATABASE_URL trong .env, mạng Internet, và dự án Supabase có bị tạm dừng (Paused) không.")
+        return
+    detail = f"{host} · mở kết nối {connect_ms:.0f} ms · 1 truy vấn {q_ms:.0f} ms"
+    if q_ms <= 60:
+        rep.add("Cơ sở dữ liệu", OK, detail)
+    else:
+        rep.add("Cơ sở dữ liệu", WARN, detail + f" (1 trang web ~15 truy vấn ≈ {q_ms * 15 / 1000:.1f} giây)",
+                "CSDL ở xa: tạo dự án Supabase vùng Southeast Asia (Singapore) rồi chuyển dữ liệu, "
+                "hoặc dùng mạng ổn định hơn. Xem docs/TONG_QUAN_MA_NGUON.md mục 8.")
+
+
 def check_web(rep, web):
     try:
         with urllib.request.urlopen(web, timeout=3) as r:
@@ -246,6 +292,7 @@ def main(argv=None):
     check_yolo(rep)
     check_insightface(rep)
     check_deepface(rep, args.no_origin)
+    check_database(rep)
     check_backend(rep, args.api)
     check_web(rep, args.web)
     check_cameras(rep, args.camera)

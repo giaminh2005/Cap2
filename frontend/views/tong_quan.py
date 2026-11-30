@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from common import (C, GENDER_VI, HAS_PLOTLY, STATUS_META, alert_box, badge, bridge_svg, count_up, empty, fmt_duration,
-                    fmt_int, fmt_time, insight_list, kpi, kpi_row, page_header, pop_class, safe_get, section,
+                    fmt_int, fmt_time, insight_list, kpi, kpi_row, get_many, page_header, pop_class, section,
                     skeleton, status_badge, style_fig, to_local, tone_style, width_style)
 
 if HAS_PLOTLY:
@@ -75,9 +75,9 @@ def live():
     ph = st.empty()
     if not st.session_state.get("_tq_loaded"):          # lan dau: khung cho thay cho man hinh trong
         ph.markdown(skeleton((("100%", 300), ("100%", 96))), unsafe_allow_html=True)
-    cur = safe_get("/stats/current")
-    cfg = safe_get("/config")
-    lv = safe_get("/insights/live")
+    cur, cfg, lv, hist, incidents, cams = get_many(
+        ("/stats/current",), ("/config",), ("/insights/live",), ("/stats/occupancy/history", {"minutes": 60}),
+        ("/incidents", {"status": "open"}), ("/bridge/cameras",))
     ph.empty()
     if cur is None or cfg is None or lv is None:
         return
@@ -120,7 +120,7 @@ def live():
     c1, c2 = st.columns([2.1, 1], gap="large")
     with c1:
         section("Diễn biến số người trên cầu", "60 phút gần nhất")
-        hist = safe_get("/stats/occupancy/history", {"minutes": 60}) or []
+        hist = hist or []
         if not hist:
             empty("Chưa có dữ liệu. Biểu đồ sẽ hiện khi camera chân cầu 1 hoạt động.")
         elif HAS_PLOTLY:
@@ -138,7 +138,7 @@ def live():
             st.plotly_chart(style_fig(fig, 280, legend=False), width="stretch", key="occ")
     with c2:
         section("Sự cố đang mở")
-        incidents = safe_get("/incidents", {"status": "open"}) or []
+        incidents = incidents or []
         if not incidents:
             empty("Không có sự cố.")
         for i in incidents:
@@ -149,7 +149,7 @@ def live():
                         f'<div class="m" style="margin-bottom:6px">Từ {fmt_time(i["opened_at"], "%H:%M:%S")} · '
                         f'{fmt_duration(i["duration_seconds"])}</div>{state}</div>', unsafe_allow_html=True)
         section("Camera chân cầu")
-        for c in safe_get("/bridge/cameras") or []:
+        for c in cams or []:
             st.markdown(f'<div class="sc-item"><div class="t">Camera {c["camera_id"]}</div><div class="m">' +
                         (badge(f"Hoạt động · {c['fps']} khung/giây", "ok") if c["online"] else badge("Mất tín hiệu", "danger"))
                         + "</div></div>", unsafe_allow_html=True)
@@ -164,8 +164,7 @@ live()
 
 @st.fragment(run_every=60)
 def outlook():
-    lv = safe_get("/insights/live")
-    ins = safe_get("/insights/summary")
+    lv, ins = get_many(("/insights/live",), ("/insights/summary",))
     if lv is None or ins is None:
         return
     c1, c2 = st.columns([2.1, 1], gap="large")

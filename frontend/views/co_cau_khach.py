@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from common import (AGE_ORDER, COLORS, HAS_PLOTLY, fmt_int, no_profiles_explainer, kpi, kpi_row, local_today, page_header,
-                    safe_get, style_fig)
+                    cached_get, style_fig)
 
 if HAS_PLOTLY:
     import plotly.graph_objects as go
@@ -24,7 +24,7 @@ if not isinstance(picked, (tuple, list)) or len(picked) != 2:
     st.info("Chọn ngày bắt đầu và ngày kết thúc.")
     st.stop()
 
-d = safe_get("/stats/demographics", {"date_from": picked[0].isoformat(), "date_to": picked[1].isoformat()})
+d = cached_get("/stats/demographics", {"date_from": picked[0].isoformat(), "date_to": picked[1].isoformat()})
 if d is None:
     st.stop()
 

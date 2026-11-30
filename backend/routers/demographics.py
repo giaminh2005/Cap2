@@ -75,25 +75,42 @@ def list_visit_events(limit: int = 200, gender: Optional[str] = None, age_range:
             for r in rows]
 
 
+def visit_groups(db, start_utc, end_utc):
+    """Ho so khach trong [start_utc, end_utc) da DEM SAN trong CSDL theo (gio dia phuong, gioi tinh, tuoi,
+    nguon khach): vai chuc dong thay vi tung ho so -> nhanh voi CSDL online."""
+    from ..sqlagg import group_counts
+    from ..timeutil import LOCAL_UTC_OFFSET
+    return group_counts(db, VisitEvent.timestamp, [VisitEvent.timestamp >= start_utc, VisitEvent.timestamp < end_utc],
+                        parts=("hour",), offset=LOCAL_UTC_OFFSET,
+                        extra=(VisitEvent.gender, VisitEvent.age_range, VisitEvent.origin))
+
+
 def summarize_visits(rows):
-    """Dung chung cho /stats/demographics va /reports/summary."""
+    """Tong hop tu danh sach ho so (VisitEvent). Dung summarize_groups(visit_groups(...)) cho nhanh."""
+    return summarize_groups([(to_local(r.timestamp).hour, r.gender, r.age_range, r.origin, 1) for r in rows])
+
+
+def summarize_groups(groups):
+    """Dung chung cho /stats/demographics, /reports/summary va Telegram.
+    groups: [(gio, gioi tinh, khoang tuoi, nguon khach, so ho so)]."""
     gender, age, origin = {"Man": 0, "Woman": 0}, {a: 0 for a in AGE_ORDER}, {o: 0 for o in ORIGINS}
-    unknown = 0
+    unknown = total = 0
     by_hour = {}
-    for r in rows:
-        h = to_local(r.timestamp).hour
+    for h, g, a, o, n in sorted(groups, key=lambda x: (x[0], str(x[1]), str(x[2]), str(x[3]))):
+        h = int(h)
+        total += n
         b = by_hour.setdefault(h, {"hour": h, "Man": 0, "Woman": 0, "unknown": 0})
-        if r.gender not in ("Man", "Woman"):
-            unknown += 1
-            b["unknown"] += 1
+        if g not in ("Man", "Woman"):
+            unknown += n
+            b["unknown"] += n
             continue
-        gender[r.gender] += 1
-        b[r.gender] += 1
-        if r.age_range in age:
-            age[r.age_range] += 1
-        if r.origin in origin:
-            origin[r.origin] += 1
-    return {"total": len(rows), "identified": len(rows) - unknown, "unknown": unknown,
+        gender[g] += n
+        b[g] += n
+        if a in age:
+            age[a] += n
+        if o in origin:
+            origin[o] += n
+    return {"total": total, "identified": total - unknown, "unknown": unknown,
             "gender": gender, "age_range": age, "origin": origin,
             "by_hour": [by_hour[h] for h in sorted(by_hour)]}
 
@@ -102,6 +119,6 @@ def summarize_visits(rows):
 def demographics_summary(date_from: str = "", date_to: str = "", date: str = "", db: Session = Depends(get_db)):
     d1, d2 = _range(date_from or date, date_to or date)
     start, end = local_day_range_utc(d1, d2)
-    rows = db.query(VisitEvent).filter(VisitEvent.timestamp >= start, VisitEvent.timestamp < end).all()
-    return {"date_from": d1.strftime("%Y-%m-%d"), "date_to": d2.strftime("%Y-%m-%d"), **summarize_visits(rows)}
+    return {"date_from": d1.strftime("%Y-%m-%d"), "date_to": d2.strftime("%Y-%m-%d"),
+            **summarize_groups(visit_groups(db, start, end))}
 

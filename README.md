@@ -70,6 +70,10 @@ $env:SMARTCAU_DISABLE_SCHEDULER = "1"
 python -m uvicorn backend.main:app --port 8000
 ```
 
+**Web chậm khi dùng Supabase?** Chạy `python tools/kiem_tra_may.py` và xem dòng "Cơ sở dữ liệu": số ms mỗi truy vấn. Dưới 60 ms là tốt. Cao hơn thường do dự án Supabase đặt ở vùng xa (Mỹ, châu Âu): tạo dự án mới ở vùng **Southeast Asia (Singapore)** rồi chuyển dữ liệu. Báo cáo và thống kê đã để CSDL tự đếm nên không còn tải từng dòng qua mạng (chi tiết ở [mục 8 tài liệu tổng thể](docs/TONG_QUAN_MA_NGUON.md#8-cơ-sở-dữ-liệu)).
+
+**Cần dữ liệu để thử Dự báo / Báo cáo?** `python tools/tao_du_lieu_mau.py --ghi --hom-nay` nạp dữ liệu mẫu 30 ngày gần nhất (không đụng tài khoản, bỏ qua ngày đã có dữ liệu thật). Gỡ bằng `python tools/tao_du_lieu_mau.py --xoa`. Xem [hướng dẫn](docs/database/README.md#nạp-dữ-liệu-mẫu-1-tháng-vào-csdl-đang-dùng-sqlite-hoặc-supabase).
+
 Backend tạo bảng và thêm cột còn thiếu lúc khởi động. Nếu cần chuyển dữ liệu từ `backend/smartcau.db`, chạy [công cụ chuyển SQLite sang PostgreSQL](tools/migrate_sqlite_to_pg.py) trước lần khởi động backend đầu tiên trên cơ sở dữ liệu đích. Công cụ chèn dữ liệu theo từng bảng và có thể dừng giữa chừng nếu trùng khóa chính. Với demo có sẵn số liệu, xem [cách nạp dữ liệu mẫu vào SQLite riêng](docs/database/README.md#nạp-dữ-liệu-mẫu-vào-một-csdl-riêng).
 
 ## Chạy camera
@@ -109,7 +113,7 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
 python -m streamlit run frontend/app.py --server.address 0.0.0.0 --server.port 8501
 ```
 
-**Trước khi demo**, chạy `python tools/kiem_tra_may.py` (thêm `--camera 0` để thử mở camera). Lệnh in Đạt / Lỗi cho Python, OpenCV, YOLO, InsightFace, DeepFace, backend, web, vạch kẻ và dữ liệu chờ gửi bù, kèm cách sửa từng mục.
+**Trước khi demo**, chạy `python tools/kiem_tra_may.py` (thêm `--camera 0` để thử mở camera). Lệnh in Đạt / Lỗi cho Python, OpenCV, YOLO, InsightFace, DeepFace, cơ sở dữ liệu (độ trễ qua mạng), backend, web, vạch kẻ và dữ liệu chờ gửi bù, kèm cách sửa từng mục.
 
 Mất kết nối máy chủ (backend tắt, rớt Wi-Fi) không làm mất số liệu: camera giữ lượt qua vạch và hồ sơ khách trong `ai_engine/outbox/` rồi tự gửi bù đúng giờ khi máy chủ chạy lại.
 

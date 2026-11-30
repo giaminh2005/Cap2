@@ -44,7 +44,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy import Column, DateTime, Index, Integer, String
 from sqlalchemy.orm import Session
 
 from ..database import Base, get_db
@@ -74,6 +74,9 @@ class BridgeState(Base):
 class BridgeCrossing(Base):
     """1 dong = 1 luot qua vach. local_time = gio Viet Nam (de thong ke)."""
     __tablename__ = "bridge_crossings"
+    # Chi muc ghep: bao cao luon loc "luot vao" theo khoang thoi gian -> CSDL khong phai doc ca bang
+    __table_args__ = (Index("ix_bridge_crossings_dir_local", "direction", "local_time"),
+                      Index("ix_bridge_crossings_dir_ts", "direction", "timestamp"))
     id = Column(Integer, primary_key=True, index=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
     local_time = Column(DateTime, index=True)
@@ -358,22 +361,30 @@ def bridge_stats(group: str = "day", date_from: str = "", date_to: str = "",
     if end < start:
         raise HTTPException(status_code=400, detail="Ngày kết thúc phải sau ngày bắt đầu.")
 
-    rows = (db.query(BridgeCrossing)
-            .filter(BridgeCrossing.local_time >= start,
-                    BridgeCrossing.local_time < end + timedelta(days=1))
-            .order_by(BridgeCrossing.local_time).all())
+    # CSDL tu dem theo ngay (+ gio) -> chi vai tram dong qua mang thay vi moi luot qua vach
+    from ..sqlagg import group_counts
+    parts = ("day", "hour") if group == "hour" else ("day",)
+    groups = group_counts(db, BridgeCrossing.local_time,
+                          [BridgeCrossing.local_time >= start, BridgeCrossing.local_time < end + timedelta(days=1)],
+                          parts=parts, extra=(BridgeCrossing.direction, BridgeCrossing.camera_id))
 
-    fmt = _GROUP_FORMAT[group]
+    def key_of(g):
+        day = g[0]
+        if group == "hour":
+            return f"{day} {int(g[1]):02d}:00"
+        return {"day": day, "month": day[:7], "year": day[:4]}[group]
+
     buckets: "OrderedDict[str, dict]" = OrderedDict()
-    for r in rows:
-        key = r.local_time.strftime(fmt)
+    for g in sorted(groups, key=lambda g: (key_of(g),)):
+        direction, cam, n = g[-3], g[-2], g[-1]
+        key = key_of(g)
         b = buckets.setdefault(key, {"period": key, "entries": 0, "exits": 0,
                                      "entries_cam1": 0, "entries_cam2": 0})
-        if r.direction == "in":
-            b["entries"] += 1
-            b[f"entries_cam{r.camera_id}"] += 1
+        if direction == "in":
+            b["entries"] += n
+            b[f"entries_cam{cam}"] = b.get(f"entries_cam{cam}", 0) + n
         else:
-            b["exits"] += 1
+            b["exits"] += n
 
     items = list(buckets.values())
     return {
