@@ -82,6 +82,25 @@ RACE_VOTES = 4                 # du 4 lan uoc luong khu vuc thi thoi chay "race"
 # gioi tinh / tuoi (InsightFace ~ vai ms) khong phai cho -> camera muot hon khi dong khach.
 # Dat SMARTCAU_RACE_THREAD=0 de chay chung 1 luong nhu cu.
 RACE_THREAD = os.environ.get("SMARTCAU_RACE_THREAD", "1") != "0"
+GENDER_THRESHOLD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calibration",
+                                     "gender_threshold.json")
+
+
+def load_gender_min_conf(path: str = GENDER_THRESHOLD_FILE) -> float:
+    """Nguong do tin cay gioi tinh 1 khung (%), do bang tools/eval_demographics.py --save-gender-threshold.
+    KHONG co tep (mac dinh) -> 0: moi khung deu bo phieu nhu truoc, camera khong doi hanh vi."""
+    try:
+        import json
+        with open(path, encoding="utf-8") as f:
+            v = float(json.load(f).get("min_conf") or 0)
+        if 50 <= v <= 99:
+            print(f"[DemographicsEngine] Dùng ngưỡng tin cậy giới tính {v:.0f}% (đã đo, {os.path.basename(path)}).")
+            return v
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return 0.0
+
+
 RACE_QUEUE = 4                 # toi da 4 khuon mat cho uoc luong khu vuc; day thi bo qua (lan sau gui lai)
 _FLIP_MARGIN = 0.15            # ket qua moi phai thang ket qua da chot >= 15% moi duoc doi (smoothing)
 
@@ -337,6 +356,7 @@ class DemographicsEngine:
         self.voter = TemporalVoter()
         self._race_n: Dict[int, int] = {}     # so lan da uoc luong khu vuc cho moi track
         self.last_path = ""                   # "keypoint" (nhanh) | "detector" (du phong)
+        self.gender_min_conf = load_gender_min_conf()
         self._lock = threading.RLock()        # voter dung chung giua luong gioi tinh va luong khu vuc
         self._race_pending = set()
         self._race_q = None
@@ -401,7 +421,8 @@ class DemographicsEngine:
             # truoc day 55% van co trong so 0.55 gan bang 99% -> de bi keo sai.
             # Mat nho (nguoi o xa) van duoc bo phieu nhung trong so thap hon mat to, ro.
             df_conf = max(0.0, min(1.0, (info["gender_confidence"] - 50.0) / 50.0)) * size_w
-            self.voter.add_vote(track_id, info["gender"], df_conf)
+            if info["gender_confidence"] >= self.gender_min_conf:      # nguong da do (mac dinh 0 = nhu cu)
+                self.voter.add_vote(track_id, info["gender"], df_conf)
             if info["age"] is not None:
                 # SUA LOI LAN 5: dung weight = do tin cay DeepFace cua CHINH
                 # frame nay (df_conf) - frame nao DeepFace tim duoc mat ro/

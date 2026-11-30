@@ -109,6 +109,9 @@ GREEN, ORANGE, YELLOW = (90, 200, 90), (0, 150, 255), (0, 230, 255)
 
 
 # ------------------------------------------------------------------ API
+_LAST_NET_ERR = [0.0]
+
+
 def _post(path, payload):
     try:
         r = requests.post(f"{API_BASE}{path}", json=payload, headers=_HEADERS, timeout=2)
@@ -117,7 +120,11 @@ def _post(path, payload):
         print(f"[API] {path} trả về {r.status_code}: {r.text[:120]}")
         return None
     except requests.RequestException as e:
-        print(f"[API] Không gửi được {path}: {e}")
+        now = time.time()
+        if now - _LAST_NET_ERR[0] >= 30:        # mat mang -> chi bao 30 giay / lan, khong tran man hinh
+            _LAST_NET_ERR[0] = now
+            print(f"[API] Không kết nối được máy chủ {API_BASE} ({type(e).__name__}). "
+                  "Lượt qua vạch / hồ sơ khách được giữ lại để gửi bù.")
         return OFFLINE
 
 

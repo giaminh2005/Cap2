@@ -109,13 +109,17 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
 python -m streamlit run frontend/app.py --server.address 0.0.0.0 --server.port 8501
 ```
 
+**Trước khi demo**, chạy `python tools/kiem_tra_may.py` (thêm `--camera 0` để thử mở camera). Lệnh in Đạt / Lỗi cho Python, OpenCV, YOLO, InsightFace, DeepFace, backend, web, vạch kẻ và dữ liệu chờ gửi bù, kèm cách sửa từng mục.
+
+Mất kết nối máy chủ (backend tắt, rớt Wi-Fi) không làm mất số liệu: camera giữ lượt qua vạch và hồ sơ khách trong `ai_engine/outbox/` rồi tự gửi bù đúng giờ khi máy chủ chạy lại.
+
 Trên mỗi máy camera, thêm `--api http://IP_MAY_CHU:8000` và dùng `--camera-id` tương ứng với đầu cầu. Máy xem mở `http://IP_MAY_CHU:8501` cho web và cổng `8000` cho bảng LED hoặc hình camera trực tiếp. Chạy `python tools/kiem_tra_mang.py http://IP_MAY_CHU:8000` trên máy camera để kiểm tra kết nối. [Hướng dẫn triển khai nhiều máy](docs/TRIEN_KHAI_NHIEU_MAY.md)
 
 ## Vận hành
 
 - **Đếm khách.** Mỗi lượt qua vạch làm tăng hoặc giảm bộ đếm của đầu cầu tương ứng. Tổng hai bộ đếm là số người đang trên cầu. Tổng lượt vào trong ngày (`dem`) được đặt lại khi sang ngày mới theo giờ Việt Nam. AI cũng ghi nhận lượt đi ngang mặt tiền và phát hiện đoàn khách lớn.
 - **Cảnh báo.** Cả hai camera gửi lượt vào và ra, camera 1 phát mức cảnh báo Vàng và Đỏ. Với sức chứa mặc định 20 người, Vàng bắt đầu từ 15 người. Đỏ bật khi có trên 20 người liên tục 15 giây và hạ khi còn tối đa 15 người liên tục 15 giây. Quản trị viên đổi sức chứa và giờ mở cửa trong trang **Ngưỡng & giờ hoạt động**.
-- **Trực ca và Telegram.** Thêm token bot và chọn loại tin cho từng người nhận trong trang **Người nhận cảnh báo**. Bot hỗ trợ `/tinhhinh`, `/homnay`, `/suco` và nút **Đã xử lý**. Người trực cũng có thể xác nhận, đóng hoặc đánh dấu báo sai trong trang **Trực ca & sự cố**.
+- **Trực ca và Telegram.** Thêm token bot và chọn loại tin cho từng người nhận trong trang **Người nhận cảnh báo**. Bot có bảng nút (`/menu`) và các lệnh `/tinhhinh`, `/homnay`, `/bieudo`, `/dubao`, `/cocau`, `/tuan`, `/suco`, `/camera`, `/baocao [ngày] [đến ngày]`; tin chia khối dễ đọc, kèm ảnh biểu đồ, nút **Đã xử lý** và **🔄 Cập nhật** sửa tại chỗ. Người trực cũng có thể xác nhận, đóng hoặc đánh dấu báo sai trong trang **Trực ca & sự cố**.
 - **Phân tích và báo cáo.** Web hiển thị xu hướng, dự báo thời gian chờ, cơ cấu khách, lịch sử và đối chiếu lượt vào với cuống vé. Báo cáo xuất PDF hoặc Excel theo kỳ, kèm biểu đồ nhiệt và các KPI về thời gian quá tải (O1), tốc độ xử lý sự cố (O4), tỷ lệ báo sai (O5) và chênh lệch vé (O8). Backend lập báo cáo ngày sau giờ đóng cửa, gửi báo cáo tuần vào thứ Hai và có thể đồng bộ Google Sheets sau khi lập báo cáo ngày. [Hướng dẫn từng trang và tự động hóa](docs/GHI_CHU_GIAO_DIEN.md)
 
 ### Bảng LED hai đầu cầu

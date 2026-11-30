@@ -189,13 +189,13 @@ def deepface_predictor(with_origin):
         img = cv2.imread(path)
         faces = estimate_age_gender(img, include_race=with_origin) if img is not None else []
         if not faces:
-            return None, None, None
+            return None, None, None, None
         f = max(faces, key=lambda x: x["region"].get("w", 0) * x["region"].get("h", 0))
         origin = None
         if with_origin:
             region, conf = classify_region_from_deepface_race(f.get("race_probs"))
             origin = REGION_TO_ORIGIN.get(region) if region and conf >= 0.5 else None
-        return f["gender"], f["age"], origin
+        return f["gender"], f["age"], origin, f.get("gender_confidence")
     return predict
 
 
@@ -231,6 +231,12 @@ def write_report(base, dataset, result, model_note):
              f"| Trong nước / nước ngoài (tham khảo) | {fmt(o['origin_acc'])} | – | nhãn suy từ chủng tộc, không phải quốc tịch |",
              "", "## Độ chính xác giới tính theo nhóm", "", "| Nhóm | Số ảnh | Giới tính đúng |", "|---|---|---|"]
     lines += [f"| {k} | {x['n']} | {fmt(x['gender_acc'])} |" for k, x in g.items()]
+    table = result.get("reject_table") or []
+    if table:
+        lines += ["", "## Nếu bỏ kết quả có độ tin cậy thấp (ghi “Không xác định”)", "",
+                  format_reject_table(table), "",
+                  "Dùng `--save-gender-threshold` (hoặc `--gender-threshold-from <tệp _chitiet.csv>`) để camera áp dụng "
+                  "ngưỡng nhỏ nhất đạt ≥ 85% mà vẫn giữ ≥ 70% số mặt."]
     lines += ["", "Ảnh không tìm thấy khuôn mặt được tính vào độ phủ, không tính vào độ chính xác "
                   "(tương ứng BRULE-06: kết quả không chắc chắn ghi là “Không xác định”). "
                   "Nhóm dưới 20 ảnh không dùng để tính chênh lệch NFR-08."]
@@ -252,7 +258,7 @@ def write_details(path, records, edges):
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["anh", "nhom", "gioi_that", "gioi_doan", "tuoi_that", "tuoi_doan", "nhom_tuoi_that",
-                    "nhom_tuoi_doan", "dung_gioi", "lech_nhom_tuoi"])
+                    "nhom_tuoi_doan", "dung_gioi", "lech_nhom_tuoi", "do_tin_cay_gioi"])
         for r in records:
             found = r["pred_gender"] in ("Man", "Woman")
             w.writerow([os.path.basename(r["path"]), r["group"], r["true_gender"], r["pred_gender"] or "",
@@ -260,7 +266,85 @@ def write_details(path, records, edges):
                         r.get("pred_age_value") if r.get("pred_age_value") is not None else "",
                         label(r["true_age"]), label(r["pred_age"]),
                         "" if not found else int(r["pred_gender"] == r["true_gender"]),
-                        "" if not found or r["pred_age"] < 0 else abs(r["pred_age"] - r["true_age"])])
+                        "" if not found or r["pred_age"] < 0 else abs(r["pred_age"] - r["true_age"]),
+                        "" if r.get("gender_conf") is None else r["gender_conf"]])
+
+
+# ------------------------------------------------------------- nguong tin cay gioi tinh (A1)
+GENDER_THRESHOLDS = [50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+MIN_KEEP_PCT = 70.0          # khong duoc loai qua 30% so mat tim thay (giu do phu)
+
+
+def reject_table(records):
+    """Do chinh xac gioi tinh khi BO cac anh co do tin cay < nguong (ghi "Khong xac dinh", BRULE-06).
+    Tra ve [{min_conf, keep_pct, gender_acc, gap}] hoac [] neu khong co do tin cay."""
+    found = [r for r in records if r["pred_gender"] in ("Man", "Woman") and r.get("gender_conf") is not None]
+    if len(found) < 30:
+        return []
+    out = []
+    for t in GENDER_THRESHOLDS:
+        keep = [r for r in found if r["gender_conf"] >= t]
+        if not keep:
+            break
+        res = evaluate(keep)
+        out.append({"min_conf": t, "keep_pct": round(len(keep) / len(found) * 100, 1),
+                    "gender_acc": res["overall"]["gender_acc"], "gap": res["verdict"]["fairness_gap_pct"]})
+    return out
+
+
+def choose_gender_threshold(table):
+    """Nguong NHO nhat dat >= 85% ma van giu >= 70% so mat; khong co thi nguong chinh xac nhat trong
+    gioi han do phu. None neu khong cai thien so voi 50 (khong bo gi)."""
+    ok = [r for r in table if r["keep_pct"] >= MIN_KEEP_PCT]
+    if not ok:
+        return None
+    hit = [r for r in ok if r["gender_acc"] is not None and r["gender_acc"] >= GENDER_MIN]
+    best = hit[0] if hit else max(ok, key=lambda r: r["gender_acc"] or 0)
+    return None if best["min_conf"] <= 50 else best
+
+
+def save_gender_threshold(best, table, dataset):
+    path = os.path.join(ROOT, "ai_engine", "calibration", "gender_threshold.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"min_conf": best["min_conf"], "measured": best, "table": table, "dataset": dataset,
+                   "created": datetime.now().isoformat(timespec="seconds")}, f, indent=1, ensure_ascii=False)
+    return path
+
+
+def records_from_details(path):
+    recs = []
+    with open(path, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            recs.append({"group": r["nhom"], "true_gender": r["gioi_that"], "pred_gender": r["gioi_doan"] or None,
+                         "true_age": -1, "pred_age": -1,
+                         "gender_conf": float(r["do_tin_cay_gioi"]) if r.get("do_tin_cay_gioi") else None})
+    return recs
+
+
+def gender_threshold_from_details(path, save=True):
+    table = reject_table(records_from_details(path))
+    if not table:
+        print("Tệp chưa có cột do_tin_cay_gioi (đo bằng bản cũ). Chạy lại eval_demographics.py rồi dùng tệp mới.")
+        return 1
+    print(format_reject_table(table))
+    best = choose_gender_threshold(table)
+    if best is None:
+        print("\nBỏ ảnh độ tin cậy thấp KHÔNG giúp tăng chính xác trên tập này → giữ nguyên camera.")
+        return 0
+    if save:
+        out = save_gender_threshold(best, table, os.path.basename(path))
+        print(f"\nĐã lưu ngưỡng {best['min_conf']}% (giới tính {best['gender_acc']}%, giữ {best['keep_pct']}% số mặt) → {out}\n"
+              "Camera dùng ngưỡng này từ lần chạy sau. Xoá tệp đó để quay về như cũ.")
+    return 0
+
+
+def format_reject_table(table):
+    lines = ["| Độ tin cậy tối thiểu | Giữ lại | Giới tính đúng | Chênh lệch nhóm |", "|---|---|---|---|"]
+    for r in table:
+        lines.append(f"| {r['min_conf']}% | {r['keep_pct']}% | {r['gender_acc']}% | "
+                     f"{'–' if r['gap'] is None else str(r['gap']) + ' điểm'} |")
+    return "\n".join(lines)
 
 
 def save_calibration(cal, dataset):
@@ -304,7 +388,14 @@ def main(argv=None):
     ap.add_argument("--calibrate-from", metavar="CHITIET_CSV",
                     help="Hoc hieu chinh tuoi tu tep _chitiet.csv cua 1 lan do TRUOC (khong hieu chinh), "
                          "khong can chay lai nhan dien. Vd: --calibrate-from ketqua_nhan_dien_utkface_chitiet.csv")
+    ap.add_argument("--save-gender-threshold", action="store_true",
+                    help="Luu nguong do tin cay gioi tinh tot nhat vao ai_engine/calibration/gender_threshold.json "
+                         "(camera bo phieu gioi tinh duoi nguong). Mac dinh KHONG co tep -> camera nhu cu.")
+    ap.add_argument("--gender-threshold-from", metavar="CHITIET_CSV",
+                    help="Tinh nguong tin cay gioi tinh tu tep _chitiet.csv da do (khong chay lai nhan dien)")
     args = ap.parse_args(argv)
+    if args.gender_threshold_from:
+        return gender_threshold_from_details(args.gender_threshold_from)
     if args.calibrate_from:
         return calibrate_from_details(args.calibrate_from)
     if not args.dataset or not args.images:
@@ -325,12 +416,14 @@ def main(argv=None):
     predict = deepface_predictor(with_origin=not args.no_origin)
     records = []
     for i, r in enumerate(rows, 1):
-        g, age, origin = predict(r["path"])
+        g, age, origin, gconf = (list(predict(r["path"])) + [None])[:4]
         records.append({**r, "pred_gender": g, "pred_age": age_bucket(age, edges) if g else -1, "pred_origin": origin,
-                        "pred_age_value": age if g and age is not None and age >= 0 else None})
+                        "pred_age_value": age if g and age is not None and age >= 0 else None,
+                        "gender_conf": round(float(gconf), 1) if g and gconf is not None else None})
         if i % 50 == 0 or i == len(rows):
             print(f"  {i}/{len(rows)} ảnh")
     result = evaluate(records)
+    result["reject_table"] = reject_table(records)
     out = args.out or os.path.join(os.path.abspath(args.images), f"ketqua_nhan_dien_{args.dataset}")
     print("\n" + write_report(out, args.dataset, result, model_note()))
     write_details(out + "_chitiet.csv", records, edges)
@@ -344,6 +437,13 @@ def main(argv=None):
             print(f"\nĐã lưu hiệu chỉnh tuổi (bảng {len(cal['points'])} điểm, đơn điệu) "
                   f"(sai số tuyệt đối TB {cal['mae_before']} → {cal['mae_after']} tuổi trên {cal['n']} ảnh) → {path}\n"
                   "Chạy lại script KHÔNG có --save-calibration (trên tập ảnh khác) để đo kết quả sau hiệu chỉnh.")
+    if args.save_gender_threshold:
+        best = choose_gender_threshold(result["reject_table"])
+        if best is None:
+            print("\nBỏ ảnh độ tin cậy thấp không giúp tăng chính xác trên tập này → không lưu ngưỡng.")
+        else:
+            print(f"\nĐã lưu ngưỡng tin cậy giới tính {best['min_conf']}% → "
+                  f"{save_gender_threshold(best, result['reject_table'], args.dataset)}")
     v = result["verdict"]
     return 0 if v["gender_pass"] and v["age_exact_pass"] and v["age_within1_pass"] else 2
 

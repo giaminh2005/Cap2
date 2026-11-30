@@ -126,20 +126,38 @@ Mọi tin cảnh báo có định dạng (in đậm, biểu tượng) và kèm *
 
 | Tin | Khi nào | Nút bấm |
 |---|---|---|
-| 🟡 Cảnh báo Vàng | Cầu sắp đầy (trong giờ mở cửa) | 📍 Tình hình · 📊 Hôm nay |
-| 🔴 Cảnh báo Đỏ / ⏰ Nhắc lại | Quá tải liên tục 15 giây, nhắc lại tối đa mỗi 3 phút | **✅ Đã xử lý** · 📍 · 📊 |
-| 🙋 Đã nhận xử lý | Có người bấm "Đã xử lý" (trên web hoặc Telegram) — báo cho cả nhóm để không ra trùng | 📍 · 📊 |
-| ✅ Hết quá tải | Sự cố tự đóng / đóng tay: thời lượng, cao nhất, ai xử lý | 📍 · 📊 |
-| 👥 Đoàn khách lớn · 📷 Mất / có lại tín hiệu camera | Theo sự kiện camera | 📍 · 📊 |
-| ☀️ Bản tin đầu ngày | Trong 1 giờ đầu sau giờ mở cửa: lượt hôm qua, dự báo hôm nay, giờ cao điểm, camera nào chưa bật | 📍 · 📊 |
+| 🟡 Cảnh báo Vàng | Cầu sắp đầy (trong giờ mở cửa) | 📍 Tình hình · 📈 Biểu đồ · ☰ Menu |
+| 🔴 Cảnh báo Đỏ / ⏰ Nhắc lại | Quá tải liên tục 15 giây, nhắc lại tối đa mỗi 3 phút | **✅ Đã xử lý** · 📍 · 📈 · ☰ |
+| 🙋 Đã nhận xử lý | Có người bấm "Đã xử lý" (trên web hoặc Telegram) — báo cho cả nhóm để không ra trùng | 📍 · 📈 · ☰ |
+| ✅ Hết quá tải | Sự cố tự đóng / đóng tay: thời lượng, cao nhất, ai xử lý | 📍 · 📈 · ☰ |
+| 👥 Đoàn khách lớn · 📷 Mất / có lại tín hiệu camera | Theo sự kiện camera | 📍 · 📈 · ☰ |
+| ☀️ Bản tin đầu ngày | Trong 1 giờ đầu sau giờ mở cửa: lượt hôm qua, dự báo hôm nay, giờ cao điểm, **lịch tăng người**, camera nào chưa bật | bảng nút menu |
 | 🎟 Nhắc nhập số cuống vé | 30 phút trước giờ đóng cửa nếu hôm nay chưa nhập | — |
 | 📋 Báo cáo ngày + PDF | Sau giờ đóng cửa; nhắc nếu thiếu số cuống vé | — |
 
-Lệnh gõ cho bot (chỉ người có trong danh sách nhận cảnh báo; người lạ nhận lại chat_id của họ để gửi quản trị viên):
-`/tinhhinh` tình hình ngay lúc này · `/homnay` tổng kết hôm nay + dự báo · `/suco` sự cố đang mở · `/help`.
+Cách trình bày (từ 30/11/2026): dòng đầu là tiêu đề in đậm, dòng 2 là giờ; nội dung chia **khối có tên** (Lượt khách / An toàn / Cơ cấu khách / Dự báo / Ngay lúc này), mỗi khối vài dòng, số in đậm, việc cần làm ở cuối bắt đầu bằng 👉. Báo cáo ngày và tuần gửi kèm **ảnh biểu đồ** trước tệp PDF.
+
+Lệnh gõ cho bot (chỉ người có trong danh sách nhận cảnh báo; người lạ nhận lại chat_id của họ để gửi quản trị viên). Danh sách lệnh hiện sẵn ở nút **Menu** cạnh ô nhập tin của Telegram:
+
+| Lệnh / nút | Bot trả lời |
+|---|---|
+| `/menu` (hoặc gõ chữ bất kỳ) | Bảng nút: Tình hình, Hôm nay, Biểu đồ, Dự báo, Cơ cấu khách, 7 ngày, Sự cố, Camera, PDF hôm nay |
+| `/tinhhinh` | Tình hình ngay lúc này; nút **🔄 Cập nhật** sửa lại chính tin đó (không gửi thêm tin) |
+| `/homnay` | Tổng kết hôm nay: lượt khách, so với cùng thứ tuần trước, an toàn, cơ cấu khách, dự báo, lịch tăng người |
+| `/bieudo` | Ảnh biểu đồ lượt vào theo giờ: hôm nay (cột), cùng thứ tuần trước (đường xanh), dự báo (đường vàng), vùng cam = khung giờ nên tăng người |
+| `/dubao` | Dự báo từng giờ còn lại + **lịch tăng người** soát vé / điều tiết |
+| `/cocau` | Ảnh cơ cấu khách hôm nay (giới tính, nhóm tuổi, nguồn khách); nút xem 7 ngày |
+| `/tuan` | Ảnh 7 ngày qua so với 7 ngày trước đó |
+| `/suco` · `/camera` | Sự cố đang mở · trạng thái 2 camera |
+| `/baocao` | PDF hôm nay; `/baocao 25/11` một ngày; `/baocao 20/11 26/11` khoảng ngày bất kỳ |
 
 Muốn tin nhắn có nút **🖥 Mở trang quản lý**: đặt biến môi trường `SMARTCAU_WEB_URL=http://<IP máy chủ>:8501` trước khi chạy backend.
 Bot đọc tin nhắn bằng luồng nền của backend; tắt bằng `SMARTCAU_DISABLE_BOT=1`.
+
+## Tổng quan: so với tuần trước và lịch tăng người
+- Biểu đồ "Lượt vào theo giờ hôm nay" có thêm đường **Cùng thứ tuần trước**; tiêu đề phụ ghi % so với cùng giờ tuần trước.
+- Nhận định tự động có mục **Lịch tăng người**: các khung giờ còn lại trong ngày có dự báo ≥ 70% giờ đông nhất và ≥ sức chứa cầu (`insights.staffing_windows`), gộp các giờ liền nhau.
+- Báo cáo PDF ngày có thêm câu so với cùng thứ tuần trước. Báo cáo khoảng ngày tùy chọn: trang **Báo cáo** → kỳ **Tùy chọn**, hoặc `/baocao <từ> <đến>` trên Telegram.
 
 ## Đối chiếu vé — nhập liệu
 - Chọn **Cả ngày** hoặc **Từng giờ**; khung giờ chỉ hiện khi chọn Từng giờ, liệt kê theo giờ mở cửa và cho biết khung nào đã nhập.
