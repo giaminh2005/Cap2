@@ -9,29 +9,57 @@ Tài liệu này rà soát toàn bộ chuỗi xử lý AI, chỉ ra điểm yế
 | Phát hiện người | YOLOv8n (bản nhỏ nhất), ảnh 640 px | Bỏ sót người ở xa, người bị che khi đông |
 | Theo dõi | BoT-SORT | Đổi ID khi hai người đi sát nhau → đếm lặp hoặc bỏ sót lượt qua vạch |
 | Đếm vào/ra | Điểm chân qua vạch, có vùng đệm | Phụ thuộc vị trí vạch và góc camera |
-| Tìm mặt | Cắt mặt theo 2 mắt + mũi của YOLO-pose (không cần dò mặt); dự phòng: DeepFace + YuNet khi model không có keypoint | Mặt nhỏ, nghiêng, nhòe: đã có cổng chất lượng mặt chặn lại (mục 2) |
+| Tìm mặt | **SCRFD (det_500m.onnx)** dò mặt trong vùng đầu lấy từ keypoint YOLO-pose, ở độ phân giải gốc; dự phòng: cắt theo keypoint, rồi DeepFace + YuNet | Mặt rất nhỏ, nghiêng, nhòe: có cổng chất lượng mặt và trọng số theo cỡ mặt (mục 2) |
 | Giới tính, tuổi | **InsightFace (buffalo_s ONNX)** [Mặc định] + **DeepFace (VGG-Face)** [Dự phòng] | Tối ưu cho người châu Á qua ONNX Runtime (~4 ms/mặt), tự fallback DeepFace nếu thiếu ONNX |
-| Trong / ngoài nước | DeepFace race → nhóm khu vực | **Không thể** suy ra quốc tịch từ khuôn mặt; khách Việt, Hàn, Nhật, Trung bị gộp |
+| Trong / ngoài nước | DeepFace race (6 nhóm) → `asian` = Trong nước/châu Á, còn lại = Quốc tế | **Không thể** suy ra quốc tịch từ khuôn mặt; khách Việt, Hàn, Nhật, Trung bị gộp. Cách bật: mục "Bật / kiểm tra phần nguồn khách" bên dưới |
 
 ## 2. Đã làm trong code (dùng ngay)
 
-1. **Tích hợp mô hình InsightFace ONNX chuyên biệt** (`ai_engine/age_gender_estimator.py`, `_load_insightface`, `_predict_genderage_insightface`):
-   - Sử dụng model `genderage.onnx` (thuộc bộ `buffalo_s` của InsightFace) thực thi bằng `onnxruntime` CPU (~4 ms/khung mặt).
-   - Cắt và căn chỉnh khuôn mặt riêng theo tỷ lệ chuẩn 96×96 (`align_face_for_insightface`, trường nhìn rộng hơn với khoảng cách 2 mắt `eye_span=0.26`, vị trí mắt `eye_y=0.40`).
-   - Tự động fallback về DeepFace (`DEMOGRAPHICS_BACKEND="deepface"`) nếu máy chưa có mô hình ONNX.
-2. **Cổng chất lượng khuôn mặt** (`ai_engine/visitor_profiler.py`, `face_quality`): chỉ đưa khung hình vào phân tích khi khoảng cách hai mắt ≥ 18 px (mặt đủ to), mũi nằm giữa hai mắt (nhìn gần thẳng), độ nét Laplacian ≥ 45.0 và chiều cao khung người ≥ 130 px. Trên camera hiện gợi ý *Lại gần camera hơn / Chờ nhìn thẳng / Hình bị nhòe*. Tắt bằng `--no-face-gate`.
+1. **InsightFace đúng chuẩn thư viện gốc** (`ai_engine/insight_face.py`, PR #20):
+   - Dò mặt bằng SCRFD `det_500m.onnx`, cắt khung mặt × 1,5 lần, đưa ảnh gốc 96×96 (không CLAHE) vào `genderage.onnx`. Đây đúng cách mô hình được huấn luyện; trước đây cắt mặt quá sát + CLAHE nên sai nhiều. Kết quả khớp thư viện `insightface` 6/6 mặt trên ảnh mẫu.
+   - Chỉ cần `onnxruntime`. Hai tệp `det_500m.onnx` và `genderage.onnx` để trong `ai_engine/models/buffalo_s/` hoặc `~/.insightface/models/buffalo_s/`; thiếu thì tự tải `buffalo_s.zip`.
+   - Trên camera: dò mặt trong vùng đầu (theo keypoint) ở độ phân giải gốc, nên bắt được cả mặt nhỏ / ở xa.
+   - Tự động fallback về DeepFace (`SMARTCAU_DEMOGRAPHICS_BACKEND=deepface`) nếu máy chưa có mô hình ONNX.
+2. **Cổng chất lượng khuôn mặt** (`ai_engine/visitor_profiler.py`, `face_quality`): chỉ đưa khung hình vào phân tích khi khoảng cách hai mắt ≥ 9 px (`MIN_EYE_PX`, trước là 18 px; mặt nhỏ vẫn được bỏ phiếu nhưng trọng số thấp hơn, `face_size_weight`), mũi nằm giữa hai mắt (nhìn gần thẳng), độ nét Laplacian ≥ 45.0 và chiều cao khung người ≥ 130 px. Trên camera hiện gợi ý *Lại gần camera hơn / Chờ nhìn thẳng / Hình bị nhòe*. Tắt bằng `--no-face-gate`.
 3. **Bỏ phiếu theo thời gian có trọng số** (`ai_engine/demographics_engine.py`):
    - Cửa sổ bỏ phiếu 8 phiếu gần nhất (`VOTE_WINDOW = 8`), cần tối thiểu 4 phiếu chất lượng (`MIN_VOTES_BEFORE_READY = 4`).
    - Ngưỡng chốt kết quả tin cậy nâng lên 75% (`CONFIDENCE_THRESHOLD = 0.75`), dưới mức này ghi "Không xác định" (BRULE-06).
-   - Trọng số phiếu tính theo công thức `(độ chắc - 50%) / 50%` để triệt tiêu ảnh hưởng của khung hình mờ/nghiêng.
-4. **Hiệu chỉnh tuổi** (`age_gender_estimator.calibrate_age`): học hệ số `tuổi = a × tuổi_DeepFace + b` trên ảnh có nhãn rồi camera tự áp dụng.
+   - Trọng số phiếu tính theo công thức `(độ chắc - 50%) / 50%` × trọng số cỡ mặt để triệt tiêu ảnh hưởng của khung hình mờ/nghiêng/quá xa.
+   - Phân tích mỗi 0,12 giây / người (`analyze_interval`), đã chốt thì 1,5 giây.
+   - **Khách đi nhanh**: vào cầu / ra khỏi hình khi chưa đủ 4 phiếu thì vẫn lưu kết quả đang nghiêng về nếu có ≥ 2 phiếu và độ tin cậy ≥ 70% (BRULE-06); dưới mức đó ghi "Không xác định".
+4. **Hiệu chỉnh tuổi đơn điệu** (`age_gender_estimator.calibrate_age`, PR #21, #22): bảng tra tuổi dự đoán → tuổi thật học bằng hồi quy đơn điệu (isotonic/PAV) trên UTKFace, lưu sẵn trong repo `ai_engine/calibration/age_calibration.json`, camera tự áp dụng. Có chặn dưới 13 tuổi (`MIN_CALIBRATED_AGE`) để người lớn không bị kéo thành trẻ em.
    ```bash
+   # hoc lai tu file chi tiet da co, khong can chay lai nhan dien
+   python tools/eval_demographics.py --calibrate-from ketqua_nhan_dien_utkface_chitiet.csv
+   # hoac chay nhan dien + hoc luon
    python tools/eval_demographics.py --dataset utkface --images D:/UTKFace --limit 3000 --save-calibration
    ```
-   Hệ số được lưu ở `ai_engine/calibration/age_calibration.json`. Sau khi học, đo lại trên **tập ảnh khác** để có số nghiệm thu trung thực.
+   Sau khi học, đo lại trên **tập ảnh khác** (FairFace) để có số nghiệm thu trung thực.
 5. **Chọn bộ tìm mặt** `--face-detector retinaface`: chính xác hơn YuNet với mặt nghiêng, nhỏ, nhưng chậm hơn vài lần.
 6. **Phát hiện người tốt hơn**: thêm `--imgsz 960` (hoặc 1280) và `--model yolov8s.pt` / `yolo11s.pt` (bản pose: `yolov8s-pose.pt`).
 7. **Bộ theo dõi chỉnh riêng cho dòng người đi bộ** (`ai_engine/trackers/smartcau_botsort.yaml`): giữ ID tới khoảng 4 giây khi bị che, ngưỡng tạo ID mới cao hơn để giảm ID ảo. Đây là cấu hình mặc định.
+
+### Bật / kiểm tra phần nguồn khách (Trong nước/châu Á · Quốc tế) trên camera
+
+Phần này **bật sẵn**: chỉ cần chạy camera **không** có cờ `--no-origin`.
+
+1. Cài thư viện (một lần): `pip install deepface tf-keras tensorflow`. Lần chạy đầu DeepFace tự tải mô hình chủng tộc `race_model_single_batch.h5` (~537 MB) vào `C:\Users\<tên>\.deepface\weights\`; cần mạng, chờ vài phút.
+2. Chạy camera bình thường, ví dụ `python ai_engine/camera_bridge.py --camera-id 1 --source 0`. Terminal phải in dòng `Nhận diện giới tính, tuổi (...), trong nước/châu Á - quốc tế: BẬT.` Nếu dòng này thiếu đoạn "trong nước/châu Á - quốc tế" là lệnh đang có `--no-origin`.
+3. Đứng trước camera: dòng thứ 3 dưới khung người hiện **Trong nước/châu Á** hoặc **Quốc tế** (khi chưa đủ phiếu thì để trống).
+4. Đi qua vạch vào: hồ sơ lưu cột `origin` = `Trong nuoc` / `Nuoc ngoai` (hoặc trống nếu chưa chắc). Xem ở trang **Cơ cấu khách** (biểu đồ nguồn khách) và **Lịch sử lượt khách** (cột + bộ lọc nguồn khách).
+5. Máy yếu thì có thể thêm `--no-origin` để nhanh hơn, nhưng khi đó cột nguồn khách sẽ trống.
+
+Cách gộp: DeepFace trả 6 nhóm (`asian`, `indian`, `black`, `white`, `middle eastern`, `latino hispanic`) → `region_mapping.py` gộp `asian` thành "Dong A / Noi dia" → `Trong nuoc`; 5 nhóm còn lại → `Nuoc ngoai`. Nhóm thắng phải chiếm ≥ 55% phiếu (`ORIGIN_MIN_SHARE`). Mô hình chủng tộc chỉ chạy tối đa 4 lần mỗi người (`RACE_VOTES`). Đã kiểm tra thật ngày 30/11/2026 trên ảnh mẫu `t1.jpg` của InsightFace: 6/6 mặt chạy được, khách đi qua vạch được lưu `origin = Nuoc ngoai`, nhãn "Quốc tế".
+
+### Kết quả đo (máy nhóm, 30/11/2026, sau PR #20–#22)
+
+| Tập | Giới tính | Tuổi đúng nhóm | Tuổi lệch ≤ 1 nhóm |
+|---|---|---|---|
+| UTKFace 2000 ảnh | 85,7% (đạt) | 33% | 72% |
+| FairFace 2000 ảnh, trước hiệu chỉnh | 77,5% | 27% | 67% |
+| FairFace 2000 ảnh, sau hiệu chỉnh (có chặn dưới 13 tuổi) | 77,5% | 33,8% | 74,6% |
+
+Chênh lệch giữa các nhóm khách (NFR-08) còn khoảng 14,8 điểm. Sai nhiều nhất ở trẻ dưới 10 tuổi. Nếu tuổi vẫn dưới 55% thì bước tiếp theo là mô hình huấn luyện trên FairFace (B3).
 
 ### Cấu hình khuyến nghị theo máy
 

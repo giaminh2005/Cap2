@@ -279,19 +279,20 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 - **CSDL:** `incidents`, `system_events`.
 
 ### 5.6 Nhận diện giới tính, tuổi, nguồn khách (M1 · F3.2)
-- **Luồng:** `VisitorProfiler.observe` (mỗi 0,3 giây / người; đã chốt kết quả thì 1,5 giây) → `face_quality` (mắt đủ to ≥18 px, nhìn thẳng, không nhòe ≥45) → `AsyncEngine.update` (đẩy việc sang luồng nền `deepface`, đo `avg_ms`) → `DemographicsEngine.update`:
+- **Luồng:** `VisitorProfiler.observe` (mỗi 0,12 giây / người; đã chốt kết quả thì 1,5 giây) → `face_quality` (mắt ≥ 9 px, nhìn thẳng, không nhòe ≥45) → `AsyncEngine.update` (đẩy việc sang luồng nền `deepface`, đo `avg_ms`) → `DemographicsEngine.update`:
   - **Đường nhanh (mặc định với model pose):**
-    - Nếu dùng **InsightFace** (mặc định): `age_gender_estimator.align_face_for_insightface` cắt & xoay khuôn mặt chuẩn 96×96 (trường nhìn rộng hơn với `eye_span=0.26`, `eye_y=0.40`) → `_predict_genderage_insightface` suy luận qua ONNX Runtime (~4 ms/mặt, độ chính xác cao cho người Châu Á).
+    - Nếu dùng **InsightFace** (mặc định): `insight_face.analyze_head` lấy vùng đầu theo keypoint → SCRFD `det_500m.onnx` dò mặt ở độ phân giải gốc → `crop_for_genderage` cắt khung mặt × 1,5, ảnh gốc 96×96 → `genderage.onnx` (ONNX Runtime). Không tìm được mặt thì quay về `align_face_for_insightface` (cắt theo keypoint).
+    - Trọng số phiếu nhân thêm `face_size_weight` (mặt nhỏ / ở xa tính ít hơn).
     - Nếu dùng **DeepFace**: `align_face_from_keypoints` cắt 224×224 → `estimate_from_aligned_face` gọi DeepFace `skip`.
     - Cả 2 đều hỗ trợ TTA (lật gương lấy trung bình khi độ tin cậy < 85%).
   - **Đường dự phòng** (model không có keypoint): `estimate_demographics_from_person_box` (DeepFace tự tìm mặt trong khung người).
   - `TemporalVoter` bỏ phiếu nhiều khung (≥4 phiếu, tỷ lệ ≥75%, cửa sổ 8 phiếu gần nhất). **Trọng số phiếu = (độ chắc − 50%) / 50%**: phiếu 55% gần như không tính, phiếu 99% tính gần đủ.
-  - Ước lượng chủng tộc (`race`, cho nguồn khách) chỉ chạy tới khi đủ `RACE_VOTES = 4` lần cho mỗi người, sau đó chỉ chạy tuổi + giới tính → nhanh hơn.
+  - Ước lượng chủng tộc (`race`, cho nguồn khách) dùng DeepFace trên khung mặt SCRFD (`age_gender_estimator._race_for_region`), chỉ chạy tới khi đủ `RACE_VOTES = 4` lần cho mỗi người, sau đó chỉ chạy tuổi + giới tính → nhanh hơn. Cần `pip install deepface tf-keras tensorflow`; lần đầu tự tải `race_model_single_batch.h5` (~537 MB).
   - HUD hiện `mặt xx ms` = thời gian trung bình một lần phân tích mặt.
-- **Nguồn khách:** DeepFace `race` → `region_mapping.classify_region_from_deepface_race` → `REGION_TO_ORIGIN` ("Dong A / Noi dia" → `Trong nuoc`, còn lại → `Nuoc ngoai`); phải chiếm ≥55% phiếu (`ORIGIN_MIN_SHARE`).
-- **Lưu:** khi khách **đã qua vạch vào** và kết quả sẵn sàng → `POST /visit_events`. Sau 5 giây vào cầu mà chưa ra kết quả → lưu "Không xác định" (`_save_unknown`). Khách đi **ra** mà chưa vào → không lưu.
+- **Nguồn khách (bật mặc định, tắt bằng `--no-origin`):** DeepFace `race` 6 nhóm → `region_mapping.classify_region_from_deepface_race` (asian → "Dong A / Noi dia"; indian → "Nam A"; white, latino hispanic → "Phuong Tay"; middle eastern, black → "Khac") → `REGION_TO_ORIGIN` ("Dong A / Noi dia" → `Trong nuoc`, còn lại → `Nuoc ngoai`); phải chiếm ≥55% phiếu (`ORIGIN_MIN_SHARE`). Cách bật và kiểm tra từng bước: `docs/AI_CAI_THIEN.md`, mục "Bật / kiểm tra phần nguồn khách".
+- **Lưu:** khi khách **đã qua vạch vào** và kết quả sẵn sàng → `POST /visit_events`. Khách đi nhanh chưa đủ phiếu: có ≥ 2 phiếu và ≥ 70% thì lưu kết quả đang nghiêng về (`lean_gender`). Sau 5 giây vào cầu mà vẫn chưa đủ → lưu "Không xác định" (`_save_unknown`). Khách đi **ra** mà chưa vào → không lưu.
 - **Hiển thị trên camera** (`VisitorProfiler.label`): "VÀO CẦU · ID n", "Nữ · 25-34", "Trong nước/châu Á"/"Quốc tế"; hoặc "Đang nhận diện…", "Lại gần camera hơn", "Chờ nhìn thẳng", "Hình bị nhòe".
-- **Hiệu chỉnh tuổi:** `age_gender_estimator.calibrate_age` đọc `ai_engine/calibration/age_calibration.json`.
+- **Hiệu chỉnh tuổi:** `age_gender_estimator.calibrate_age` đọc bảng đơn điệu (isotonic) trong `ai_engine/calibration/age_calibration.json` (có sẵn trong repo, chặn dưới `MIN_CALIBRATED_AGE = 13`). Học lại bằng `tools/eval_demographics.py --calibrate-from <..._chitiet.csv>`.
 - **DeepFace lỗi:** `_load_deepface` in lỗi gốc 1 lần; camera vẫn đếm, thanh dưới ghi "Nhận diện: LỖI DeepFace".
 - **Web:** **Cơ cấu khách** (`co_cau_khach.py`), **Lịch sử lượt khách** (`lich_su.py`).
 - **API:** `POST /visit_events`, `GET /visit_events`, `GET /stats/demographics`.
@@ -448,7 +449,7 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 - `tools/kiem_tra_mang.py` (in IP, kiểm tra cổng 8000 / 8501, lệnh cho máy khác), `common.public_api_base()` (đổi địa chỉ LED theo máy đang truy cập), tên máy camera trong nhịp tim. Chi tiết: `docs/TRIEN_KHAI_NHIEU_MAY.md`.
 
 ### 5.23 Đo độ chính xác
-- `tools/eval_counting.py` (so lượt đếm với số thật, NFR-02), `tools/eval_demographics.py` (FairFace / UTKFace, độ chính xác giới tính / tuổi / nguồn khách, `--save-calibration` học hệ số tuổi). Test: `tests/test_eval_tools.py`.
+- `tools/eval_counting.py` (so lượt đếm với số thật, NFR-02), `tools/eval_demographics.py` (FairFace / UTKFace, độ chính xác giới tính / tuổi / nguồn khách, `--save-calibration` / `--calibrate-from` học bảng hiệu chỉnh tuổi, `--no-origin` bỏ đo nguồn khách). Test: `tests/test_eval_tools.py`.
 
 ---
 
@@ -522,9 +523,10 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | `line_crossing.py` | `LineCrossingCounter` (`p1`, `p2`, `bridge_point`, `signed_distance`, `update`, `save`, `load`), `foot_point`, `FacadeCounter` (`update`, `mark_crossed`, `collect`) |
 | `crowd_counter.py` | `CameraThresholds`, `AlertLevelTracker` |
 | `group_detector.py` | `GroupDetector(min_size=10, hold_sec=10, gap_factor=1.2)`: `_approaching`, `_largest_cluster`, `update`, `current_size` |
-| `visitor_profiler.py` | `GENDER_VI`, `ORIGIN_VI`, `REGION_TO_ORIGIN`, `ORIGIN_MIN_SHARE`, `MIN_EYE_PX=18`, `MIN_SHARPNESS=45.0`, `MIN_BOX_H=130`, `face_quality`, `QUALITY_HINT`, `extract_keypoints`, `AsyncEngine` (luồng nền, `avg_ms`), `_Track`, `VisitorProfiler` (`analyze_interval = 0.3`, `ready_interval = 1.5`, `wants`, `observe`, `mark_entered`, `mark_exited`, `step`, `origin_of`, `label`, `_save`, `_save_unknown`) |
+| `visitor_profiler.py` | `GENDER_VI`, `ORIGIN_VI`, `REGION_TO_ORIGIN`, `ORIGIN_MIN_SHARE`, `MIN_EYE_PX=9`, `MIN_SHARPNESS=45.0`, `MIN_BOX_H=130`, `face_quality`, `QUALITY_HINT`, `extract_keypoints`, `AsyncEngine` (luồng nền, `avg_ms`), `_Track`, `VisitorProfiler` (`analyze_interval = 0.12`, `ready_interval = 1.5`, `wants`, `observe`, `mark_entered`, `mark_exited`, `step`, `origin_of`, `label`, `_save`, `_save_unknown`) |
 | `demographics_engine.py` | `CONFIDENCE_THRESHOLD=0.75`, `VOTE_WINDOW=8`, `MIN_VOTES_BEFORE_READY=4`, `_FLIP_MARGIN`, `RACE_VOTES = 4`, `TemporalVoter`, `DemographicsEngine(enable_region)` (`update`: đường keypoint hoặc dự phòng, trọng số phiếu (độ chắc − 50)/50, `last_path`; `forget`), tín hiệu dáng người (`estimate_gender_signal_from_pose`, mặc định tắt) |
-| `age_gender_estimator.py` | `DEMOGRAPHICS_BACKEND` (mặc định `insightface`, có fallback `deepface`), `_load_insightface`, `_predict_genderage_insightface`, `align_face_for_insightface` (cắt 96×96 chuẩn InsightFace với trường nhìn rộng `eye_span=0.26`, `eye_y=0.40`), `age_to_range`, `_is_fake_full_image_region`, `_apply_clahe`, `DEFAULT_DETECTOR`, `load_age_calibration`, `calibrate_age`, `_load_deepface`, `demographics_status`, `estimate_age_gender`, `estimate_demographics_from_person_box`, `FACE_SIZE`, `TTA_BELOW = 85`, `align_face_from_keypoints` (cắt mặt 224×224 cho DeepFace), `_analyze_skip`, `estimate_from_aligned_face`, `annotate_age_gender` |
+| `age_gender_estimator.py` | `DEMOGRAPHICS_BACKEND` (mặc định `insightface`, có fallback `deepface`), `_load_insightface`, `_predict_genderage_insightface`, `align_face_for_insightface` (dự phòng khi SCRFD không thấy mặt), `age_to_range`, `_is_fake_full_image_region`, `_apply_clahe`, `DEFAULT_DETECTOR`, `load_age_calibration`, `calibrate_age` (bảng isotonic, `MIN_CALIBRATED_AGE = 13`), `_race_for_region`, `_load_deepface`, `demographics_status`, `estimate_age_gender`, `estimate_demographics_from_person_box`, `FACE_SIZE`, `TTA_BELOW = 85`, `align_face_from_keypoints` (cắt mặt 224×224 cho DeepFace), `_analyze_skip`, `estimate_from_aligned_face`, `annotate_age_gender` |
+| `insight_face.py` | SCRFD `det_500m` + `genderage` chỉ bằng onnxruntime: `load`, `_download` (tự tải `buffalo_s.zip`), `_SCRFD`, `detect_faces`, `crop_for_genderage` (× 1,5, 96×96), `predict_genderage`, `genderage` (lật gương TTA), `analyze`, `head_box_from_keypoints`, `analyze_head` |
 | `region_mapping.py` | `classify_region_from_deepface_race` (nhóm `race` của DeepFace → nhóm khu vực) |
 | `buzzer.py` | `trigger_buzzer_signal` (kêu "bíp" và gọi `SMARTCAU_BUZZER_WEBHOOK` nếu có) |
 
