@@ -125,3 +125,11 @@ def test_isotonic_calibration_fixes_children_and_stays_monotonic():
     assert ys == sorted(ys) and xs == sorted(xs)
     import numpy as np
     assert np.interp(24.2, xs, ys) < 3 and abs(np.interp(50, xs, ys) - 50) < 1
+
+
+def test_calibration_never_turns_teen_or_adult_into_small_child(monkeypatch):
+    import age_gender_estimator as age
+    monkeypatch.setattr(age, "_AGE_CALIB", ([1.0, 15.0, 20.0, 22.0, 40.0], [1.0, 2.0, 5.0, 19.0, 31.0]))
+    assert age.calibrate_age(20) == 13          # bang noi 5 tuoi, nhung khong keo duoi 13
+    assert age.calibrate_age(10) == 10          # da doan < 13 thi theo bang hoac giu nguyen
+    assert age.calibrate_age(40) == 31
