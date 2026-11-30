@@ -47,7 +47,13 @@ python tools/simulate_bridge.py --random 200
 ```powershell
 python tools/demo_kich_ban.py
 python tools/demo_kich_ban.py --giu-do 90 --nhanh
+# UAT với sức chứa 4: từ 0 người lên 5 người, giữ Đỏ 60 giây, về 2 người
+python tools/demo_kich_ban.py --bat-dau 0 --dinh 5 --giu-do 60 --ket-thuc 2
+# Camera 1 thật đang chạy (camera tự tính Vàng / Đỏ): chỉ gửi lượt vào / ra
+python tools/demo_kich_ban.py --bat-dau 0 --dinh 5 --giu-do 60 --ket-thuc 2 --chi-luot
 ```
+
+Kịch bản dùng đúng quy tắc của camera: Vàng ngay khi tới 75% sức chứa, Đỏ khi vượt sức chứa liên tục 15 giây, hết Đỏ khi dưới ngưỡng Vàng liên tục 15 giây. Ngoài giờ hoạt động (trang Ngưỡng & giờ hoạt động) tin Vàng không được gửi, nên khi UAT hãy đặt giờ mở cửa bao trùm giờ thử.
 
 ## Cơ sở dữ liệu
 
