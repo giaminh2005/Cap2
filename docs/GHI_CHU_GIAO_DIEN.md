@@ -56,6 +56,7 @@ Mã yêu cầu vẫn được ghi ở phần đầu mỗi tệp `frontend/views/
 ## Cơ cấu khách và nguồn khách
 - Nhãn hiển thị: **Trong nước/châu Á** và **Quốc tế** (dữ liệu trong CSDL vẫn là `Trong nuoc` / `Nuoc ngoai`).
 - Đây là ước lượng từ nhóm khu vực rộng của mô hình AI: nhóm Đông Á → Trong nước/châu Á, các nhóm khác → Quốc tế. Mô hình không phân biệt được khách Việt Nam với khách Hàn Quốc, Nhật Bản, Trung Quốc, vì vậy mới gộp thành "Trong nước/châu Á".
+- Biểu đồ nguồn khách trống / toàn "Không xác định": kiểm tra lệnh camera **không** có `--no-origin` và máy camera đã cài `deepface tf-keras tensorflow` (xem `docs/AI_CAI_THIEN.md`, mục "Bật / kiểm tra phần nguồn khách").
 - Số liệu chỉ dùng để xem xu hướng, không dùng để xác định quốc tịch từng người. Hệ thống không lưu ảnh hay đặc trưng khuôn mặt.
 - Kết quả có độ tin cậy dưới 75% được ghi là "Không xác định" và không tính vào tỷ lệ (BRULE-06 yêu cầu tối thiểu 70%; hệ thống dùng 75%, `demographics_engine.CONFIDENCE_THRESHOLD`).
 - Nếu trang không có hồ sơ khách: camera chân cầu chưa chạy, hoặc đang chạy với `--no-demographics`, hoặc bộ nhận diện (InsightFace / DeepFace) không nạp được (xem cửa sổ lệnh camera, thanh dưới cùng ghi "Nhận diện: LỖI").
@@ -168,7 +169,7 @@ Người nhận cũ chưa chọn gì thì vẫn nhận tất cả. Lệnh bot (`
 - Webcam / RTSP được đọc ở luồng riêng và **luôn xử lý khung hình mới nhất** → hình không còn trễ vài giây khi AI chạy chậm.
 - **DeepFace chạy nền**: nhận diện giới tính / tuổi không còn làm đứng hình mỗi lần phân tích.
 - Chữ tiếng Việt vẽ theo từng ô nhỏ thay vì cả khung hình; khung 1080p tự thu về 1280 px (`--max-width`, 0 = giữ nguyên).
-- Thanh dưới cùng hiện thời gian AI mỗi khung (`AI xx ms/khung`). Máy yếu: thêm `--imgsz 480` (nhanh hơn, vẫn đếm tốt khi người ở gần), hoặc `--no-origin` để bỏ ước lượng nguồn khách.
+- Thanh dưới cùng hiện thời gian AI mỗi khung (`AI xx ms/khung`). Máy yếu: thêm `--imgsz 480` (nhanh hơn, vẫn đếm tốt khi người ở gần), hoặc `--no-origin` để bỏ ước lượng nguồn khách (khi đó trang Cơ cấu khách sẽ không có số liệu nguồn khách).
 
 ## Camera — hình trực tiếp
 - Mỗi chân cầu một thẻ: trạng thái, **hình trực tiếp**, thông số. Chọn **Song song / Chân cầu 1 / Chân cầu 2**.
