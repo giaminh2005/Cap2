@@ -226,6 +226,7 @@ Cap2/
 │   ├── region_mapping.py         nhóm chủng tộc DeepFace → nhóm khu vực
 │   ├── person_tracking.py        YOLO + BoT-SORT dùng chung cho camera và công cụ đo (cờ --reid)
 │   ├── outbox.py                 hộp thư chờ: giữ dữ liệu khi mất máy chủ, gửi bù đúng thứ tự
+│   ├── camera_health.py          BlindWatch: phát hiện ống kính bị che / hình đen → báo mất tín hiệu
 │   ├── buzzer.py                 trigger_buzzer_signal (còi / đèn ngoài khi Đỏ, tùy chọn)
 │   ├── trackers/smartcau_botsort.yaml       cấu hình BoT-SORT (mặc định)
 │   ├── trackers/smartcau_botsort_reid.yaml  BoT-SORT có ReID (bật bằng --reid)
@@ -288,7 +289,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
   - `AlertLevelTracker.update(count, now)`: vào Đỏ khi `count > alert` liên tục 15 giây; giữ Đỏ đến khi `count <= warning` liên tục 15 giây. Trả `OK/WARNING/ALERT/CRITICAL`.
   - `pop_notification`: Vàng gửi khi chuyển từ OK lên; Đỏ gửi ngay khi vào, nhắc lại mỗi 180 giây; mỗi loại không lặp trong 3 phút.
 - **Chỉ camera 1** tính mức và gửi `POST /occupancy` (mỗi 2 giây) và `POST /system_events` (`WARNING`, `CRITICAL_ALERT`, `CRITICAL_CLEARED`). Ngưỡng đọc từ `/config` mỗi 15 giây (`Net._poller`).
-- **Gửi tin:** `backend/routers/alerts.py::create_system_event`. Tin Vàng, đoàn khách, camera có lại chỉ gửi **trong giờ mở cửa** (`NOTIFY_IN_HOURS`, `admin.is_open_now`); Đỏ và mất camera gửi **mọi lúc** (`ALWAYS_NOTIFY`).
+- **Gửi tin:** `backend/routers/alerts.py::create_system_event`. Tin Vàng và đoàn khách chỉ gửi **trong giờ mở cửa** (`NOTIFY_IN_HOURS`, `admin.is_open_now`); Đỏ, mất camera và camera hoạt động lại gửi **mọi lúc** (`ALWAYS_NOTIFY`). Tin Đỏ **nhắc lại** của sự cố đã có người bấm **Đã xử lý** chỉ ghi nhật ký, không gửi Telegram (tránh làm phiền cả nhóm).
 - **Tệp liên quan:** `ai_engine/camera_bridge.py` (phần `tracker.update`, `pop_notification`, `trigger_buzzer_signal`), `ai_engine/buzzer.py::trigger_buzzer_signal` (còi ngoài), `backend/routers/alerts.py`, `backend/messages.py::event_message`, `backend/notify.py`.
 - **Test:** `tests/test_crowd_counter.py`, `tests/test_api.py::test_incident_lifecycle`, `test_rich_telegram_messages_include_live_status`.
 
@@ -335,6 +336,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 - **Chữ tiếng Việt:** `camera_ui.TextLayer.render` vẽ từng ô nhỏ bằng Pillow.
 - **HUD:** `draw_hud` — camera, trên cầu x/sức chứa, mức, lượt hôm nay, vào/ra của camera này, mặt tiền, khung/giây, `AI xx ms/khung` hoặc trạng thái nhận diện, gợi ý phím, dải đỏ "QUÁ TẢI" khi Đỏ.
 - **Mất tín hiệu:** đọc khung lỗi → `CAMERA_LOST`, thử mở lại mỗi 3 giây → `CAMERA_RESTORED`.
+- **Bị che ống kính / hình đen** (`ai_engine/camera_health.py::BlindWatch`): vẫn đọc được khung nhưng ảnh gần như một màu (độ lệch chuẩn mức xám của ảnh thu nhỏ 64×36 < `BLIND_STD = 10`; video thật đo được ≥ 32) liên tục `LOST_AFTER_SEC = 10` giây → `CAMERA_LOST`; hình bình thường lại liên tục 3 giây → `CAMERA_RESTORED`. Test: `tests/test_camera_health.py`.
 - **Nhịp tim:** mỗi 5 giây `POST /bridge/heartbeat` (nguồn, fps, vạch, tên máy, có gửi cảnh báo, có nhận diện). Quá 30 giây không có → coi là mất (`bridge.OFFLINE_AFTER_SEC`).
 - **Lỗi OpenCV 5 / bản headless:** `OPENCV_FIX_MSG` in cách sửa.
 - **Hình trực tiếp trên web:** `camera_bridge.Net.stream_frame` giao khung hình đã vẽ HUD cho luồng `net-stream`; luồng này thu về rộng tối đa 960 px, nén JPEG (chất lượng 70) và gửi `POST /bridge/stream_frame/<id>` khoảng 12 ảnh/giây. Việc nén chạy ở luồng riêng nên camera không chậm đi. Tắt bằng `--no-stream`.
@@ -355,7 +357,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 
 ### 5.11 Bảng LED 2 đầu cầu (M3 · F2.2)
 - **Địa chỉ:** `http://<IP>:8000/led/?dau=1` (đầu cầu 1), `?dau=2` (đầu cầu 2), `/led/hai-man-hinh.html` (song song). Tham số: `&scene=1..4` khóa cảnh, `&debug=1` hoặc phím **D** mở bảng giả lập, `&api=http://...` khi mở từ nơi khác.
-- **Dữ liệu:** `GET /display/state` mỗi giây (`backend/routers/display.py`): `onbridge, level, stale, dem, capacity, warning_threshold, wait_label(_en), is_open_now, utc_offset_hours, server_time`.
+- **Dữ liệu:** `GET /display/state` mỗi giây (`backend/routers/display.py`; camera 1 im lặng quá 30 giây thì `level` tính tạm theo số người bằng `models.instant_level`): `onbridge, level, stale, dem, capacity, warning_threshold, wait_label(_en), is_open_now, utc_offset_hours, server_time`.
 - **Vai nhân vật** (`led.js` → `CONFIG.ends`): đầu cầu 1 Linh Thân đón khách, Linh Khuyển ra ngăn khi Đỏ; đầu cầu 2 đổi vai.
 - **8 clip mỗi nhân vật** (`CONFIG.clips`): idle, wave, bow, yellow, red, walkOn, walkOff, walkLoop. Clip đi rộng hơn khung, có `shift` (căn vị trí) và `arrive` / `from` (giây).
 - **Hành vi** (`handleLevel`, hàng đợi `queueMascot` để không cắt ngang): khởi động = đi vào + vẫy + câu giới thiệu; Xanh = idle, xen wave/bow mỗi 25–35 giây; khách mới (dem tăng) = wave (cách 30 giây); Vàng = yellow mỗi 20 giây; lên Đỏ = biển báo đổi ngay, host đi ra, guard đi vào, giơ tay mỗi 18 giây; Đỏ hạ = guard cúi chào, đi ra, host vào; vắng khách >60 giây = câu mời; mất dữ liệu >10 giây = chip "mất kết nối".
@@ -439,7 +441,7 @@ Mỗi chức năng ghi: **làm gì → quy tắc → tệp code → API → bả
 ### 5.19 Tài khoản, đăng nhập, phân quyền (M2 · F6.1)
 - **Vai trò:** `admin` (Quản trị viên), `quan_ly` (Quản lý), `nguoi_truc` (Người trực).
 - **Backend:** `routers/accounts.py` (đăng nhập tạo token 12 giờ, đăng xuất, đổi mật khẩu, CRUD tài khoản, không xóa được admin cuối cùng, nhật ký), `security.py` (PBKDF2 200 000 vòng, `current_principal` đọc `Authorization: Bearer` hoặc `X-Admin-Key`, `require_roles`, `require_staff/manager/admin`).
-- **Web:** `frontend/app.py` (menu theo vai trò ở danh sách `PAGES`; chưa đăng nhập hoặc bắt đổi mật khẩu thì ẩn menu), `common.login_page`, `restore_session` (giữ phiên qua F5 bằng `?s=<token>` trên URL), `logout`, `change_password_form`; trang **Tài khoản** (`tai_khoan.py`).
+- **Web:** `frontend/app.py` (menu theo vai trò ở danh sách `PAGES`; chưa đăng nhập hoặc bắt đổi mật khẩu thì ẩn menu; dán đường dẫn trang không đủ quyền, vd `/cau_hinh` bằng tài khoản Người trực → trang "Không đủ quyền" (`_denied_page`, ẩn khỏi menu), trang thật không chạy), `common.login_page`, `restore_session` (giữ phiên qua F5 bằng `?s=<token>` trên URL), `logout`, `change_password_form`; trang **Tài khoản** (`tai_khoan.py`).
 - **Test:** `test_default_admin_must_change_password`, `test_wrong_password_and_no_token`, `test_roles_and_account_lifecycle`, `test_cannot_remove_last_admin`, `test_config_roundtrip_and_audit`.
 
 Menu theo vai trò (`frontend/app.py::PAGES`):
@@ -555,6 +557,7 @@ Menu theo vai trò (`frontend/app.py::PAGES`):
 | `demographics_engine.py` | `CONFIDENCE_THRESHOLD=0.75`, `VOTE_WINDOW=8`, `MIN_VOTES_BEFORE_READY=4`, `_FLIP_MARGIN`, `RACE_VOTES = 4`, `RACE_THREAD`, `RACE_QUEUE = 4`, `load_gender_min_conf` (đọc `calibration/gender_threshold.json`, không có tệp = 0 = như cũ), `race_async`, `_submit_race`, `_race_loop`, `_apply_race`, `TemporalVoter`, `DemographicsEngine(enable_region)` (`update`: đường keypoint hoặc dự phòng, trọng số phiếu (độ chắc − 50)/50, `last_path`; `forget`), tín hiệu dáng người (`estimate_gender_signal_from_pose`, mặc định tắt) |
 | `age_gender_estimator.py` | `DEMOGRAPHICS_BACKEND` (mặc định `insightface`, có fallback `deepface`), `_load_insightface`, `_predict_genderage_insightface`, `align_face_for_insightface` (dự phòng khi SCRFD không thấy mặt), `age_to_range`, `_is_fake_full_image_region`, `_apply_clahe`, `DEFAULT_DETECTOR`, `load_age_calibration`, `calibrate_age` (bảng isotonic, `MIN_CALIBRATED_AGE = 13`), `_race_for_region`, `_load_deepface`, `demographics_status`, `estimate_age_gender`, `estimate_demographics_from_person_box`, `FACE_SIZE`, `TTA_BELOW = 85`, `align_face_from_keypoints` (cắt mặt 224×224 cho DeepFace), `_analyze_skip`, `estimate_from_aligned_face`, `annotate_age_gender` |
 | `insight_face.py` | SCRFD `det_500m` + `genderage` chỉ bằng onnxruntime: `load`, `_download` (tự tải `buffalo_s.zip`), `_SCRFD`, `detect_faces`, `crop_for_genderage` (× 1,5, 96×96), `predict_genderage`, `genderage` (lật gương TTA), `analyze`, `head_box_from_keypoints`, `analyze_head` |
+| `camera_health.py` | `BLIND_STD = 10`, `LOST_AFTER_SEC = 10`, `RESTORE_AFTER_SEC = 3`, `frame_is_blind`, `BlindWatch.update(frame, now)` → `None` / `"LOST"` / `"RESTORED"` |
 | `outbox.py` | `KEEP_PATHS`, `MAX_ITEMS = 20000`, `OFFLINE` (kết quả gửi khi mất kết nối), `utc_iso`, `Outbox` (`keeps`, `add`, `flush(send)`, tệp `ai_engine/outbox/cam<ID>.jsonl`) |
 | `person_tracking.py` | `DEFAULT_TRACKER` (`trackers/smartcau_botsort.yaml`), `REID_TRACKER` (`trackers/smartcau_botsort_reid.yaml`, cờ `--reid`), `add_tracking_arguments`, `model_for_camera`, `prepare_frame`, `track_people`, `tracked_boxes` |
 | `region_mapping.py` | `classify_region_from_deepface_race` (nhóm `race` của DeepFace → nhóm khu vực) |
@@ -778,7 +781,7 @@ SQLite `backend/smartcau.db` hoặc PostgreSQL (Supabase) đặt trong `.env` (`
 
 ## 11. Kiểm thử
 
-Chạy: `pytest -q` (101 test). `tests/test_api.py` dùng CSDL trong bộ nhớ và thay `notify.deliver*` bằng hàm ghi vào danh sách `SENT` / `DOCS` (không gửi Telegram thật).
+Chạy: `pytest -q` (106 test). `tests/test_api.py` dùng CSDL trong bộ nhớ và thay `notify.deliver*` bằng hàm ghi vào danh sách `SENT` / `DOCS` (không gửi Telegram thật).
 
 | Tệp test | Kiểm tra |
 |---|---|
@@ -789,6 +792,7 @@ Chạy: `pytest -q` (101 test). `tests/test_api.py` dùng CSDL trong bộ nhớ 
 | `tests/test_visitor_profiler.py` | Lưu hồ sơ khi vào cầu, "Không xác định" sau 5 giây, nhãn hiển thị, cổng chất lượng mặt |
 | `tests/test_eval_tools.py` | Công cụ đo độ chính xác |
 | `tests/test_du_lieu_mau.py` | Đếm theo nhóm trong CSDL khớp với đếm bằng Python; nạp mẫu bỏ qua ngày có dữ liệu thật, không nạp trùng, `--xoa` chỉ gỡ dữ liệu mẫu (giữ lượt thật, tài khoản); hôm nay chỉ nạp đến giờ hiện tại, không để sự cố mở |
+| `tests/test_camera_health.py` | Ống kính bị che 40 giây → báo mất tín hiệu đúng 1 lần (trong 30 giây) rồi báo hoạt động lại; che thoáng qua không báo |
 | `tests/test_outbox.py` | Hộp thư chờ: giữ khi mất máy chủ, gửi bù đúng thứ tự kèm `client_time`, bỏ bản tin bị từ chối |
 | `tests/test_insight_face.py` | Cắt mặt đúng chuẩn genderage của InsightFace (không cần tệp mô hình) |
 | `tests/test_face_align.py` | Cắt mặt theo keypoint, bỏ bước tìm mặt, lật ảnh khi chưa chắc, trọng số phiếu, dừng ước lượng chủng tộc khi đủ |

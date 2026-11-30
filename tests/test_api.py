@@ -711,3 +711,22 @@ def test_new_message_layout_is_sectioned():
         t = messages.today_message(db)
     assert "<b>Lượt khách</b>" in t and "<b>Ngay lúc này</b>" in t and "\n\n" in t
     assert messages.num(12345) == "12.345" and messages.num(3.5) == "3,5" and messages.pct_txt(12) == "📈 +12%"
+
+
+def test_red_reminder_not_resent_after_ack_and_restored_always_sent():
+    SENT.clear()
+    client.post("/system_events", json={"event_type": "CRITICAL_ALERT", "count": 22, "message": "Đỏ"})
+    iid = client.get("/incidents", params={"status": "open"}).json()[0]["id"]
+    client.post(f"/incidents/{iid}/ack", headers=ADMIN, json={"note": ""})
+    SENT.clear()
+    r = client.post("/system_events", json={"event_type": "CRITICAL_ALERT", "count": 24, "message": "Nhắc lại"}).json()
+    assert r["notified"] is False and not SENT                 # da co nguoi nhan -> khong nhac lai
+    assert client.get("/incidents", params={"status": "open"}).json()[0]["peak_count"] == 24
+    client.post("/system_events", json={"event_type": "CRITICAL_CLEARED", "count": 10})
+    assert client.post("/system_events", json={"event_type": "CAMERA_RESTORED", "camera_id": 1}).json()["notified"]
+
+
+def test_stale_camera_level_falls_back_to_count():
+    from backend.models import instant_level
+    assert instant_level(14, 20) == "OK" and instant_level(15, 20) == "WARNING" and instant_level(21, 20) == "ALERT"
+    assert instant_level(3, 4) == "WARNING"

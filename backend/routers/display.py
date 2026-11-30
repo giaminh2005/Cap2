@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import OccupancySnapshot, get_config, get_state
+from ..models import OccupancySnapshot, get_config, get_state, instant_level
 from ..timeutil import UTC_OFFSET_HOURS, local_now
 
 router = APIRouter(prefix="/display", tags=["F2.2 - Bang LED"])
@@ -33,7 +33,7 @@ def display_state(db: Session = Depends(get_db)):
     cfg = get_config(db)
     latest = db.query(OccupancySnapshot).order_by(OccupancySnapshot.timestamp.desc()).first()
     stale = latest is None or datetime.utcnow() - latest.timestamp > timedelta(seconds=STALE_SEC)
-    level = "OK" if stale else (latest.status or "OK")
+    level = instant_level(get_state(db).current_count, cfg.alert_threshold) if stale else (latest.status or "OK")
     st = _get_bridge_state(db)
     _roll_day(st, local_now().strftime("%Y-%m-%d"))
     db.commit()
