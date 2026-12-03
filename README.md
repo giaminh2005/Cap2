@@ -1,152 +1,217 @@
 # SmartCau AI
 
-SmartCau AI là hệ thống hỗ trợ điều tiết khách tại **Chùa Cầu, Hội An**, do **Nhóm 50 · 49K22.3** thực hiện. Hai camera đặt ở hai đầu cầu ghi nhận lượt vào và ra. Người trực theo dõi số người đang trên cầu, nhận cảnh báo quá tải và xác nhận xử lý sự cố qua web hoặc Telegram. Hai bảng LED hướng dẫn khách tại chỗ.
+Hệ thống hỗ trợ điều tiết khách tại **Chùa Cầu, Hội An** (Nhóm 50 · 49K22.3). Hai camera ở hai đầu cầu đếm lượt vào/ra bằng AI, máy chủ tính số người đang trên cầu, cảnh báo quá tải qua web, Telegram và hai bảng LED.
 
-## Chạy thử trên một máy
+Hệ thống gồm 3 phần, chạy trong 3 cửa sổ PowerShell riêng:
 
-Dùng Python 3.11 hoặc 3.12. Chạy các lệnh từ thư mục gốc `Cap2/`.
+| Phần | Thư mục | Vai trò |
+| --- | --- | --- |
+| Backend (máy chủ) | `backend/` | API FastAPI, cơ sở dữ liệu, bot Telegram, báo cáo tự động, bảng LED |
+| Web quản lý | `frontend/` | Giao diện Streamlit cho Quản trị viên, Quản lý, Người trực |
+| Camera AI | `ai_engine/` | Đếm người qua vạch (YOLOv8), ước lượng giới tính, tuổi, nguồn khách (InsightFace) |
+
+---
+
+## 1. Cài đặt (làm một lần)
+
+Cần **Python 3.11 hoặc 3.12** và Git. Mọi lệnh trong tài liệu này chạy từ **thư mục gốc dự án** (thư mục chứa `README.md`), không chạy từ trong `backend/` hay `tools/`.
 
 **Windows (PowerShell)**
 
 ```powershell
+git clone https://github.com/giaminh2005/Cap2.git
+cd Cap2
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python tools/sua_opencv.py
 ```
 
-**macOS**
+Nếu PowerShell báo không cho chạy script khi kích hoạt `.venv`, chạy một lần `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` rồi kích hoạt lại.
+
+**macOS / Linux**
 
 ```bash
+git clone https://github.com/giaminh2005/Cap2.git
+cd Cap2
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python tools/sua_opencv.py
 ```
 
-`tools/sua_opencv.py` kiểm tra OpenCV có mở được cửa sổ camera không. DeepFace hay cài kèm OpenCV 5 bản không có giao diện; lệnh này tự gỡ và cài lại OpenCV 4. Chạy lại lệnh này sau mỗi lần `pip install`.
+`tools/sua_opencv.py` kiểm tra OpenCV mở được cửa sổ camera. DeepFace hay cài kèm bản OpenCV không có giao diện, lệnh này tự gỡ và cài lại bản đúng. **Chạy lại sau mỗi lần `pip install`.**
 
-Mở hai terminal, kích hoạt `.venv` ở mỗi terminal, rồi chạy backend trước và web sau.
+Mô hình AI tự tải ở lần chạy camera đầu tiên (cần Internet): `yolov8n.pt` và `yolov8n-pose.pt` đã có sẵn trong repo, InsightFace `buffalo_s` (~120 MB) tải vào `ai_engine/models/buffalo_s/`, mô hình nguồn khách của DeepFace (~537 MB) tải vào thư mục người dùng.
 
-| Thành phần | Lệnh | Địa chỉ |
-| --- | --- | --- |
-| Backend FastAPI | `python -m uvicorn backend.main:app --port 8000` | [Tài liệu API](http://127.0.0.1:8000/docs) · [Kiểm tra kết nối](http://127.0.0.1:8000/health) |
-| Web Streamlit | `python -m streamlit run frontend/app.py` | [Web quản lý](http://localhost:8501) |
+Mỗi lần mở cửa sổ PowerShell mới, `cd` vào thư mục dự án và chạy `.venv\Scripts\Activate.ps1` trước khi chạy lệnh.
 
-Với cơ sở dữ liệu chưa có tài khoản, backend tạo tài khoản `admin` với mật khẩu `admin123`. Web yêu cầu đổi mật khẩu khi đăng nhập lần đầu. Sau đó có thể tạo tài khoản **Quản lý** và **Người trực** trong trang **Tài khoản**.
+## 2. Cấu hình cơ sở dữ liệu
 
-Để thử luồng đếm mà không cần camera, dùng backend trỏ vào cơ sở dữ liệu thử nghiệm rồi chạy một trong hai lệnh sau. Kết quả hiện ở trang **Lượt qua cầu**. Công cụ này gửi sự kiện qua vạch. Mức cảnh báo tự động do tiến trình camera 1 tính.
-
-```powershell
-python tools/simulate_bridge.py
-python tools/simulate_bridge.py --random 200
-```
-
-Để trình diễn cảnh báo, chạy kịch bản demo. Cầu đi từ 14 người lên Vàng, lên Đỏ và sinh sự cố, giữ mức Đỏ 40 giây để bấm **Đã xử lý** ở trang **Trực ca & sự cố**, rồi tự hết quá tải. Lệnh này ghi dữ liệu thật, nên chỉ chạy trên cơ sở dữ liệu thử nghiệm.
-
-```powershell
-python tools/demo_kich_ban.py
-python tools/demo_kich_ban.py --giu-do 90 --nhanh
-# UAT với sức chứa 4: từ 0 người lên 5 người, giữ Đỏ 60 giây, về 2 người
-python tools/demo_kich_ban.py --bat-dau 0 --dinh 5 --giu-do 60 --ket-thuc 2
-# Camera 1 thật đang chạy (camera tự tính Vàng / Đỏ): chỉ gửi lượt vào / ra
-python tools/demo_kich_ban.py --bat-dau 0 --dinh 5 --giu-do 60 --ket-thuc 2 --chi-luot
-```
-
-Kịch bản dùng đúng quy tắc của camera: Vàng ngay khi tới 75% sức chứa, Đỏ khi vượt sức chứa liên tục 15 giây, hết Đỏ khi dưới ngưỡng Vàng liên tục 15 giây. Ngoài giờ hoạt động (trang Ngưỡng & giờ hoạt động) tin Vàng không được gửi, nên khi UAT hãy đặt giờ mở cửa bao trùm giờ thử.
-
-## Cơ sở dữ liệu
-
-| Chế độ | Cấu hình |
+| Chế độ | Cách đặt |
 | --- | --- |
-| SQLite cục bộ | Khi `SMARTCAU_DATABASE_URL` chưa được đặt, backend dùng `backend/smartcau.db`. |
-| PostgreSQL dùng chung qua Supabase | Đặt `SMARTCAU_DATABASE_URL` trong `.env` ở thư mục gốc trên máy chạy backend. Backend đọc tệp này khi khởi động. |
-
-Ví dụ cấu hình `.env` cho Supabase. Thay toàn bộ phần kết nối bằng thông tin của dự án Supabase.
+| SQLite trên máy (mặc định) | Không cần làm gì. Backend tự tạo `backend/smartcau.db`. |
+| PostgreSQL dùng chung (Supabase) | Tạo tệp `.env` ở thư mục gốc với dòng `SMARTCAU_DATABASE_URL=...` |
 
 ```dotenv
 SMARTCAU_DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
 ```
 
-Để demo cục bộ, đặt URL của một tệp SQLite riêng trong terminal backend. Biến môi trường được ưu tiên hơn giá trị trong `.env`. Đặt `SMARTCAU_DISABLE_SCHEDULER=1` để tắt lịch báo cáo và bot Telegram trong lần chạy demo.
+Lấy chuỗi kết nối trong Supabase: **Project Settings → Database → Connection string**. Backend tự tạo bảng và thêm cột còn thiếu khi khởi động. Tệp `.env` không được đưa lên Git, mỗi máy tự tạo.
+
+Biến môi trường đặt trong terminal được ưu tiên hơn `.env`. Các biến hay dùng:
+
+| Biến | Tác dụng |
+| --- | --- |
+| `SMARTCAU_DATABASE_URL` | Chọn cơ sở dữ liệu (xem trên) |
+| `SMARTCAU_DISABLE_SCHEDULER=1` | Tắt lịch báo cáo và bot Telegram (dùng khi demo, thử nghiệm) |
+| `SMARTCAU_API_KEY` | Bắt camera và công cụ gửi dữ liệu phải có khóa (`--api-key` hoặc cùng biến này ở máy camera) |
+| `SMARTCAU_API` | Địa chỉ backend cho web, camera và công cụ (mặc định `http://127.0.0.1:8000`) |
+| `SMARTCAU_DEMOGRAPHICS_BACKEND=deepface` | Ở máy camera: dùng DeepFace thay InsightFace để đoán tuổi, giới tính |
+
+## 3. Chạy hệ thống trên một máy
+
+Mở **3 cửa sổ PowerShell**, kích hoạt `.venv` ở mỗi cửa sổ, chạy theo thứ tự:
+
+```powershell
+# Cửa sổ 1 - backend (chạy trước, để mở suốt)
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+
+# Cửa sổ 2 - web quản lý
+python -m streamlit run frontend/app.py
+
+# Cửa sổ 3 - camera đầu cầu 1 bằng webcam laptop
+python ai_engine/camera_bridge.py --camera-id 1 --source 0
+```
+
+| Địa chỉ | Nội dung |
+| --- | --- |
+| http://localhost:8501 | Web quản lý (đăng nhập ở đây) |
+| http://127.0.0.1:8000/health | Kiểm tra backend đang chạy (trả `"status":"ok"`) |
+| http://127.0.0.1:8000/docs | Tài liệu và thử API |
+| http://127.0.0.1:8000/led/?dau=1 · `?dau=2` | Bảng LED đầu cầu 1 · đầu cầu 2 |
+| http://127.0.0.1:8000/led/hai-man-hinh.html | Hai bảng LED song song |
+
+Muốn camera đầu cầu 2, mở thêm một cửa sổ và chạy `python ai_engine/camera_bridge.py --camera-id 2 --source 1`. Dừng chương trình bằng **Ctrl+C** (backend, web) hoặc phím **Q** (cửa sổ camera).
+
+## 4. Tài khoản đăng nhập
+
+| Tài khoản | Mật khẩu | Vai trò |
+| --- | --- | --- |
+| `admin` | `admin123` | Quản trị viên |
+
+Backend chỉ tạo tài khoản này khi cơ sở dữ liệu **chưa có tài khoản nào**. Lần đăng nhập đầu, web bắt đổi mật khẩu (tối thiểu 6 ký tự). Sau đó Quản trị viên tạo tài khoản **Quản lý** và **Người trực** trong trang **Tài khoản**. Mỗi vai trò thấy menu khác nhau.
+
+Nếu dùng Supabase chung của nhóm, `admin` đã tồn tại với mật khẩu đã đổi: hỏi người quản trị nhóm, hoặc dùng SQLite riêng (mục 6) để có lại `admin / admin123`.
+
+## 5. Chạy camera
+
+### Nguồn video (`--source`)
+
+| Nguồn | Ví dụ |
+| --- | --- |
+| Webcam laptop / USB | `--source 0`, `--source 1`, `--source 2` |
+| Tệp video | `--source video\face-demographics-walking.mp4` |
+| Camera IP (RTSP) | `--source rtsp://user:pass@192.168.1.20:554/stream1` |
+| Điện thoại (IP Webcam / DroidCam) | `--source phone:192.168.1.5` · `--source droidcam:192.168.1.5` |
+
+Không biết webcam số mấy: chạy `python tools/tim_camera.py` (thử số 0 đến 5 và lưu ảnh chụp thử), hoặc thử một nguồn cụ thể: `python tools/tim_camera.py rtsp://...`. Cách nối camera điện thoại, camera IP: [docs/CAMERA_NGOAI.md](docs/CAMERA_NGOAI.md).
+
+Khi chạy bằng tệp video, camera xử lý y như camera thật (vẽ vạch, đếm vào/ra, nhận diện, gửi về backend nên trang Tổng quan thay đổi). Hết video thì chương trình tự thoát.
+
+### Vạch đếm
+
+Vạch của mỗi camera lưu ở `ai_engine/config/line_cam1.json` và `line_cam2.json` (không đưa lên Git). Chưa có tệp thì dùng vạch ngang giữa hình, phía cầu là nửa dưới.
+
+Trong cửa sổ camera:
+
+| Phím | Tác dụng |
+| --- | --- |
+| **L** hoặc chuột phải | Kẻ lại vạch: bấm 2 đầu vạch, rồi bấm 1 điểm ở **phía cầu** |
+| **R** | Về vạch mặc định |
+| **Q** hoặc **Esc** | Thoát |
+
+Video mẫu đã có sẵn vạch kẻ đúng. Chép vào cấu hình camera trước khi chạy:
+
+```powershell
+New-Item -ItemType Directory -Force ai_engine\config
+Copy-Item sample_data\line_walking.json ai_engine\config\line_cam1.json
+python ai_engine/camera_bridge.py --camera-id 1 --source video\face-demographics-walking.mp4
+```
+
+| Video mẫu (`video/`) | Tệp vạch (`sample_data/`) |
+| --- | --- |
+| `face-demographics-walking.mp4` | `line_walking.json` |
+| `worker-zone-detection.mp4` | `line_worker.json` |
+| `thua.mp4`, `vua.mp4`, `dong.mp4` | `eval_counting_line.json` |
+
+### Tùy chọn camera
+
+| Cờ | Tác dụng |
+| --- | --- |
+| `--camera-id 1` / `2` | Bắt buộc. Đầu cầu 1 hay 2. Chỉ camera 1 gửi mức cảnh báo Vàng/Đỏ |
+| `--api http://IP:8000` | Địa chỉ backend khi chạy nhiều máy |
+| `--api-key KHOA` | Khi backend đặt `SMARTCAU_API_KEY` |
+| `--no-demographics` | Chỉ đếm người, không đoán giới tính/tuổi/nguồn khách (nhanh hơn) |
+| `--no-origin` | Bỏ ước lượng **Trong nước/châu Á** – **Quốc tế** |
+| `--no-stream` | Không gửi hình trực tiếp lên trang Camera của web |
+| `--no-alerts` | Camera 1 không gửi mức cảnh báo |
+| `--group-size 10` | Số người tối thiểu để tính là một đoàn khách |
+| `--cam-res 1280x720` | Độ phân giải xin từ webcam |
+| `--model`, `--conf`, `--imgsz`, `--max-width`, `--tracker` | Cấu hình YOLO (mặc định `yolov8n-pose.pt`, `conf=0.35`, `imgsz=640`) |
+
+Nhận diện tuổi, giới tính dùng InsightFace (ONNX Runtime). Nhãn nguồn khách dùng DeepFace. Nếu bộ nhận diện không khởi tạo được, camera vẫn đếm người bình thường. Chi tiết và hạn chế đã biết: [docs/AI_CAI_THIEN.md](docs/AI_CAI_THIEN.md).
+
+Mất kết nối backend không làm mất số liệu: camera giữ dữ liệu trong `ai_engine/outbox/` và tự gửi bù khi backend chạy lại.
+
+## 6. Thử không cần camera
+
+Dùng cơ sở dữ liệu SQLite riêng để không ghi đè dữ liệu thật. Trong **cửa sổ backend**:
 
 ```powershell
 $env:SMARTCAU_DATABASE_URL = "sqlite:///backend/demo.db"
 $env:SMARTCAU_DISABLE_SCHEDULER = "1"
-python -m uvicorn backend.main:app --port 8000
-```
-
-**Web chậm khi dùng Supabase?** Chạy `python tools/kiem_tra_may.py` và xem dòng "Cơ sở dữ liệu": số ms mỗi truy vấn. Dưới 60 ms là tốt. Cao hơn thường do dự án Supabase đặt ở vùng xa (Mỹ, châu Âu): tạo dự án mới ở vùng **Southeast Asia (Singapore)** rồi chuyển dữ liệu. Báo cáo và thống kê đã để CSDL tự đếm nên không còn tải từng dòng qua mạng (chi tiết ở [mục 8 tài liệu tổng thể](docs/TONG_QUAN_MA_NGUON.md#8-cơ-sở-dữ-liệu)).
-
-**Cần dữ liệu để thử Dự báo / Báo cáo?** `python tools/tao_du_lieu_mau.py --ghi --hom-nay` nạp dữ liệu mẫu 30 ngày gần nhất (không đụng tài khoản, bỏ qua ngày đã có dữ liệu thật). Gỡ bằng `python tools/tao_du_lieu_mau.py --xoa`. Xem [hướng dẫn](docs/database/README.md#nạp-dữ-liệu-mẫu-1-tháng-vào-csdl-đang-dùng-sqlite-hoặc-supabase).
-
-Backend tạo bảng và thêm cột còn thiếu lúc khởi động. Nếu cần chuyển dữ liệu từ `backend/smartcau.db`, chạy [công cụ chuyển SQLite sang PostgreSQL](tools/migrate_sqlite_to_pg.py) trước lần khởi động backend đầu tiên trên cơ sở dữ liệu đích. Công cụ chèn dữ liệu theo từng bảng và có thể dừng giữa chừng nếu trùng khóa chính. Với demo có sẵn số liệu, xem [cách nạp dữ liệu mẫu vào SQLite riêng](docs/database/README.md#nạp-dữ-liệu-mẫu-vào-một-csdl-riêng).
-
-## Chạy camera
-
-Chạy mỗi camera trong một terminal riêng sau khi backend đã sẵn sàng. Ví dụ dưới đây dùng hai thiết bị video trên cùng một máy.
-
-```powershell
-python ai_engine/camera_bridge.py --camera-id 1 --source 0
-python ai_engine/camera_bridge.py --camera-id 2 --source 1
-```
-
-- Dùng `python tools/tim_camera.py` để dò số thiết bị. `--source` cũng nhận đường dẫn video, URL RTSP, `phone:<IP>` và `droidcam:<IP>`. [Hướng dẫn kết nối camera ngoài](docs/CAMERA_NGOAI.md)
-- Bấm **L** hoặc chuột phải trong cửa sổ camera, chọn hai đầu vạch rồi chọn một điểm ở phía cầu. Bấm **R** để về vạch mặc định hoặc **Q** để thoát.
-- Nhận diện cơ cấu khách bật mặc định và dùng YOLOv8n-Pose để lấy điểm mốc cơ thể. Dùng `--no-demographics` để chỉ đếm người, `--no-origin` để bỏ ước lượng nguồn khách hoặc `--no-stream` để tắt truyền hình ảnh lên web.
-- Nếu backend đặt `SMARTCAU_API_KEY`, truyền cùng giá trị qua `--api-key` hoặc biến môi trường trong terminal camera. Công cụ giả lập đọc khóa từ biến môi trường.
-
-Để ước lượng giới tính và tuổi, hệ thống ưu tiên InsightFace qua ONNX Runtime (dò mặt SCRFD `det_500m.onnx` + `genderage.onnx`). Hai tệp này nằm trong `ai_engine/models/buffalo_s/` hoặc `~/.insightface/models/buffalo_s/`; thiếu thì camera tự tải `buffalo_s.zip`. DeepFace là phương án dự phòng và dùng để ước lượng nhóm nguồn khách: cần `pip install deepface tf-keras tensorflow` (rồi chạy `python tools/sua_opencv.py`), lần chạy đầu tự tải mô hình chủng tộc (~537 MB). Có thể chọn DeepFace bằng biến môi trường `SMARTCAU_DEMOGRAPHICS_BACKEND=deepface` trên máy camera. Nếu bộ nhận diện không khởi tạo được, camera vẫn chạy phần đếm.
-
-Nhãn **Trong nước/châu Á** và **Quốc tế** là ước lượng theo nhóm khu vực (bật sẵn; muốn có số liệu này thì **đừng** thêm `--no-origin`). Hướng dẫn bật và kiểm tra: [docs/AI_CAI_THIEN.md](docs/AI_CAI_THIEN.md). Hồ sơ khách lưu các nhãn ước lượng, với mục **Không xác định** khi thiếu tín hiệu đủ tin cậy. Khung hình xem trực tiếp được giữ tạm trong bộ nhớ.
-
-Nếu OpenCV báo `The function is not implemented` khi mở cửa sổ camera, cài lại bản có hỗ trợ giao diện đồ họa.
-
-```powershell
-python -m pip uninstall -y opencv-python opencv-python-headless opencv-contrib-python
-python -m pip install "opencv-python>=4.9,<5"
-```
-
-## Chạy trên nhiều máy
-
-Trên máy chủ, cho phép các máy trong mạng truy cập backend và web.
-
-```powershell
 python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
-```powershell
-python -m streamlit run frontend/app.py --server.address 0.0.0.0 --server.port 8501
-```
+Các lệnh dưới chạy ở cửa sổ khác. Công cụ nào ghi dữ liệu thì phải đặt **cùng** `SMARTCAU_DATABASE_URL` trong cửa sổ đó (`tao_du_lieu_mau.py` ghi thẳng vào CSDL, các công cụ còn lại gửi qua backend).
 
-**Trước khi demo**, chạy `python tools/kiem_tra_may.py` (thêm `--camera 0` để thử mở camera). Lệnh in Đạt / Lỗi cho Python, OpenCV, YOLO, InsightFace, DeepFace, cơ sở dữ liệu (độ trễ qua mạng), backend, web, vạch kẻ và dữ liệu chờ gửi bù, kèm cách sửa từng mục.
-
-Mất kết nối máy chủ (backend tắt, rớt Wi-Fi) không làm mất số liệu: camera giữ lượt qua vạch và hồ sơ khách trong `ai_engine/outbox/` rồi tự gửi bù đúng giờ khi máy chủ chạy lại.
-
-Trên mỗi máy camera, thêm `--api http://IP_MAY_CHU:8000` và dùng `--camera-id` tương ứng với đầu cầu. Máy xem mở `http://IP_MAY_CHU:8501` cho web và cổng `8000` cho bảng LED hoặc hình camera trực tiếp. Chạy `python tools/kiem_tra_mang.py http://IP_MAY_CHU:8000` trên máy camera để kiểm tra kết nối. [Hướng dẫn triển khai nhiều máy](docs/TRIEN_KHAI_NHIEU_MAY.md)
-
-## Vận hành
-
-- **Đếm khách.** Mỗi lượt qua vạch làm tăng hoặc giảm bộ đếm của đầu cầu tương ứng. Tổng hai bộ đếm là số người đang trên cầu. Tổng lượt vào trong ngày (`dem`) được đặt lại khi sang ngày mới theo giờ Việt Nam. AI cũng ghi nhận lượt đi ngang mặt tiền và phát hiện đoàn khách lớn.
-- **Cảnh báo.** Cả hai camera gửi lượt vào và ra, camera 1 phát mức cảnh báo Vàng và Đỏ. Với sức chứa mặc định 20 người, Vàng bắt đầu từ 15 người. Đỏ bật khi có trên 20 người liên tục 15 giây và hạ khi còn tối đa 15 người liên tục 15 giây. Quản trị viên đổi sức chứa và giờ mở cửa trong trang **Ngưỡng & giờ hoạt động**.
-- **Trực ca và Telegram.** Thêm token bot và chọn loại tin cho từng người nhận trong trang **Người nhận cảnh báo**. Bot có bảng nút (`/menu`) và các lệnh `/tinhhinh`, `/homnay`, `/bieudo`, `/dubao`, `/cocau`, `/tuan`, `/suco`, `/camera`, `/baocao [ngày] [đến ngày]`; tin chia khối dễ đọc, kèm ảnh biểu đồ, nút **Đã xử lý** và **🔄 Cập nhật** sửa tại chỗ. Người trực cũng có thể xác nhận, đóng hoặc đánh dấu báo sai trong trang **Trực ca & sự cố**.
-- **Phân tích và báo cáo.** Web hiển thị xu hướng, dự báo thời gian chờ, cơ cấu khách, lịch sử và đối chiếu lượt vào với cuống vé. Báo cáo xuất PDF hoặc Excel theo kỳ, kèm biểu đồ nhiệt và các KPI về thời gian quá tải (O1), tốc độ xử lý sự cố (O4), tỷ lệ báo sai (O5) và chênh lệch vé (O8). Backend lập báo cáo ngày sau giờ đóng cửa, gửi báo cáo tuần vào thứ Hai và có thể đồng bộ Google Sheets sau khi lập báo cáo ngày. [Hướng dẫn từng trang và tự động hóa](docs/GHI_CHU_GIAO_DIEN.md)
-
-### Bảng LED hai đầu cầu
-
-Mở bảng LED trên trình duyệt và bấm **F11** để hiển thị toàn màn hình. Trang LED mở trực tiếp từ backend.
-
-| Màn hình | Địa chỉ |
+| Mục đích | Lệnh |
 | --- | --- |
-| Đầu cầu 1 · Linh Thân đón khách | [Mở bảng LED đầu cầu 1](http://127.0.0.1:8000/led/?dau=1) |
-| Đầu cầu 2 · Linh Khuyển đón khách | [Mở bảng LED đầu cầu 2](http://127.0.0.1:8000/led/?dau=2) |
-| Hai đầu cầu | [Xem song song](http://127.0.0.1:8000/led/hai-man-hinh.html) |
+| Gửi lượt vào/ra mẫu (xem ở trang **Lượt qua cầu**) | `python tools/simulate_bridge.py` |
+| Gửi 200 lượt ngẫu nhiên | `python tools/simulate_bridge.py --random 200` |
+| Diễn tập cảnh báo Xanh → Vàng → Đỏ → hết quá tải | `python tools/demo_kich_ban.py` |
+| Giữ Đỏ 90 giây, mỗi bước 1 giây | `python tools/demo_kich_ban.py --giu-do 90 --nhanh` |
+| Dừng ở mức Đỏ | `python tools/demo_kich_ban.py --khong-ha` |
+| Kịch bản UAT sức chứa 4 | `python tools/demo_kich_ban.py --bat-dau 0 --dinh 5 --giu-do 60 --ket-thuc 2` |
+| Camera 1 thật đang chạy, chỉ gửi lượt | thêm `--chi-luot` vào lệnh trên |
+| Xem trước dữ liệu mẫu 30 ngày | `python tools/tao_du_lieu_mau.py` |
+| Nạp dữ liệu mẫu 30 ngày + hôm nay (cho Dự báo, Báo cáo) | `python tools/tao_du_lieu_mau.py --ghi --hom-nay` |
+| Gỡ dữ liệu mẫu | `python tools/tao_du_lieu_mau.py --xoa` |
 
-Bảng LED hiển thị số người, trạng thái và hướng dẫn song ngữ. Khi Đỏ, mascot đổi vai và bảng hiện thời gian chờ dự kiến nếu có. Thêm `&scene=3` vào URL của một đầu cầu để cố định phông nền hoặc dùng `&debug=1` hay phím **D** để thử các mức Xanh, Vàng và Đỏ. Câu thoại, cảnh nền và vai mascot được cấu hình trong [led.js](backend/led_display/led.js).
+Quy tắc cảnh báo (sức chứa mặc định 20): **Vàng** khi đạt 75% sức chứa (15 người), **Đỏ** khi vượt sức chứa liên tục 15 giây, hết Đỏ khi về dưới ngưỡng Vàng liên tục 15 giây. Ngoài giờ hoạt động tin Vàng không được gửi, nên khi thử hãy đặt giờ mở cửa bao trùm giờ hiện tại trong trang **Ngưỡng & giờ hoạt động**. Trong lúc Đỏ, bấm **Đã xử lý** ở trang **Trực ca & sự cố**.
 
-## Kiểm thử và nghiệm thu AI
+## 7. Chạy trên nhiều máy
 
-Chạy bộ kiểm thử trong một terminal riêng. Bộ test API dùng SQLite trong bộ nhớ. Hai biến dưới đây giúp tách lần chạy khỏi `.env` và cấu hình Google Sheets của máy.
+1. **Máy chủ** chạy backend (lệnh ở mục 3 đã có `--host 0.0.0.0`) và web mở cho mạng LAN:
+   ```powershell
+   python -m streamlit run frontend/app.py --server.address 0.0.0.0 --server.port 8501
+   ```
+   Xem IP máy chủ bằng `ipconfig` (dòng IPv4). Mở cổng 8000 và 8501 trên tường lửa Windows nếu máy khác không vào được.
+2. **Máy camera** (cùng Wi-Fi) kiểm tra kết nối rồi chạy camera:
+   ```powershell
+   python tools/kiem_tra_mang.py http://IP_MAY_CHU:8000
+   python ai_engine/camera_bridge.py --camera-id 2 --source 0 --api http://IP_MAY_CHU:8000
+   ```
+3. **Máy xem** mở `http://IP_MAY_CHU:8501` (web) và `http://IP_MAY_CHU:8000/led/?dau=1` (bảng LED, bấm **F11** toàn màn hình).
+
+Hướng dẫn đầy đủ: [docs/TRIEN_KHAI_NHIEU_MAY.md](docs/TRIEN_KHAI_NHIEU_MAY.md).
+
+**Kiểm tra trước buổi demo**: `python tools/kiem_tra_may.py` (thêm `--camera 0` để thử mở webcam, `--api http://IP_MAY_CHU:8000` khi backend ở máy khác, `--fix` để tự sửa OpenCV). Lệnh in Đạt/Lỗi kèm cách sửa cho Python, OpenCV, YOLO, InsightFace, DeepFace, cơ sở dữ liệu (độ trễ), backend, web, vạch kẻ và dữ liệu chờ gửi bù.
+
+## 8. Kiểm thử
+
+### Kiểm thử tự động
 
 ```powershell
 $env:PYTHON_DOTENV_DISABLED = "1"
@@ -154,32 +219,70 @@ $env:GOOGLE_SHEETS_CREDENTIALS_FILE = "config/pytest-no-credentials.json"
 python -m pytest tests -q
 ```
 
-| Hạng mục | Tiêu chí | Công cụ |
+Hai biến môi trường tách lần chạy khỏi `.env` và Google Sheets của máy (bộ test API dùng SQLite trong bộ nhớ, không cần backend chạy). Kết quả đúng: `107 passed`. Chạy một tệp: `python -m pytest tests/test_api.py -q`.
+
+### Xem và đo độ chính xác AI
+
+| Mục đích | Lệnh |
+| --- | --- |
+| Xem đếm qua vạch trên video (không gửi về backend, không nhận diện tuổi/giới) | `python tools/xem_dem_video.py video/worker-zone-detection.mp4 --line sample_data/line_worker.json` |
+| Kẻ vạch cho video mới | `python tools/ke_vach_video.py video/ten_video.mp4 --out sample_data/line_moi.json` |
+| Xem lại vạch đã kẻ | `python tools/ke_vach_video.py video/worker-zone-detection.mp4 --check sample_data/line_worker.json` |
+| Đo sai số đếm (3 video mật độ khác nhau) | `python tools/eval_counting.py --truth sample_data/eval_counting.csv` |
+| Đo sai số đếm (2 video Sprint 5) | `python tools/eval_counting.py --truth sample_data/eval_counting_s5.csv` |
+| Đo nhận diện trên FairFace | `python tools/eval_demographics.py --dataset fairface --images D:/fairface --labels D:/fairface/fairface_label_val.csv --limit 2000` |
+| Đo nhận diện trên UTKFace | `python tools/eval_demographics.py --dataset utkface --images D:/UTKFace --limit 2000` |
+| Đo độ trễ cảnh báo | `python tools/do_tre_canh_bao.py --trials 20 --out do_tre_canh_bao.csv` |
+
+Phím trong `xem_dem_video.py`: **Space** tạm dừng, **Q** thoát. Trong `ke_vach_video.py`: bấm 2 đầu vạch rồi 1 điểm phía cầu, **S/Enter** lưu, **R** kẻ lại, **Q** thoát. Đổi `D:/fairface`, `D:/UTKFace` thành nơi bạn giải nén bộ ảnh.
+
+CSV đếm tay cho `eval_counting.py` có cột `video,true_in,true_out,line`: đường dẫn video tính từ **thư mục chứa CSV** (ví dụ `../video/vua.mp4`), đường dẫn vạch tính từ **thư mục gốc**. Kết quả ghi ra `<tên CSV>_ketqua.md`, `.csv` và `_events.csv` cạnh CSV, nên chạy lại trên `sample_data/` sẽ ghi đè kết quả đã nộp: muốn giữ thì thêm `--out ten_khac` (không có đuôi). `eval_demographics.py` ghi `ketqua_nhan_dien_<bộ ảnh>.md`, `.csv` và `_chitiet.csv` (từng ảnh) vào thư mục ảnh, đổi bằng `--out`.
+
+| Chỉ tiêu | Mục tiêu | Kết quả đã đo |
 | --- | --- | --- |
-| Đếm lượt qua vạch · NFR-02, O2 | Sai số ≤ 15% ở MVP, ≤ 10% khi nghiệm thu, trên ít nhất 3 video có mật độ khác nhau | [eval_counting.py](tools/eval_counting.py) |
-| Ước lượng cơ cấu khách · FR-09, NFR-08 | Giới tính ≥ 85%, đúng nhóm tuổi ≥ 55%, lệch tối đa một nhóm tuổi ≥ 85%, chênh lệch giữa các nhóm ≤ 5 điểm phần trăm | [eval_demographics.py](tools/eval_demographics.py) |
+| Đếm lượt qua vạch (NFR-02) | Sai số ≤ 10% khi nghiệm thu | [sample_data/eval_counting_ketqua.md](sample_data/eval_counting_ketqua.md) |
+| Giới tính (FR-09) | ≥ 85% | 85,7% UTKFace, 77,5% FairFace |
+| Nhóm tuổi | ≥ 55% đúng nhóm | 36,6% / 33,8% (hạn chế đã biết) |
 
-Script đo dùng chung với camera cấu hình YOLO mặc định `yolov8n-pose.pt`, `conf=0.35`, `imgsz=640`, khung tối đa rộng `1280` pixel và `smartcau_botsort.yaml`. Nếu lệnh camera có `--no-demographics`, dùng cùng cờ để chọn `yolov8n.pt`. Nếu camera có tham số tùy chỉnh, truyền cùng giá trị cho `--model`, `--conf`, `--imgsz`, `--max-width` và `--tracker`. [Kết quả đo ba video](sample_data/eval_counting_ketqua.md)
+Chi tiết: [FairFace](sample_data/ketqua_nhan_dien_fairface.md), [UTKFace](sample_data/ketqua_nhan_dien_utkface.md), [hạn chế đã biết](docs/AI_CAI_THIEN.md).
 
-Kết quả đo nhận diện mới nhất (30/11/2026, 2.000 ảnh mỗi tập): giới tính đúng 85,7% trên UTKFace (đạt) và 77,5% trên FairFace; nhóm tuổi đúng 36,6% / 33,8%; chênh lệch nhóm 9,0 / 14,8 điểm. Các chỉ tiêu chưa đạt được ghi là **hạn chế đã biết**, xem [docs/AI_CAI_THIEN.md](docs/AI_CAI_THIEN.md#hạn-chế-đã-biết-chốt-30112026) và [FairFace](sample_data/ketqua_nhan_dien_fairface.md), [UTKFace](sample_data/ketqua_nhan_dien_utkface.md).
+## 9. Công cụ quản trị dữ liệu
 
-Để đo lại, tạo CSV đếm tay với các cột `video,true_in,true_out,line`. Đường dẫn video tương đối tính từ thư mục chứa CSV, đường dẫn tệp vạch tương đối tính từ thư mục gốc dự án. Để trống `line` để dùng vạch mặc định.
+| Mục đích | Lệnh |
+| --- | --- |
+| Chuyển dữ liệu `backend/smartcau.db` sang Supabase (chạy trước lần khởi động backend đầu tiên trên CSDL đích) | `python tools/migrate_sqlite_to_pg.py` |
+| Đồng bộ báo cáo lên Google Sheets | `python tools/google_sheets_sync.py --sheet-id ID_SHEET --creds duong_dan_service_account.json` |
+| Đo độ trễ CSDL (web chậm khi dùng Supabase) | `python tools/kiem_tra_may.py` → dòng "Cơ sở dữ liệu", dưới 60 ms là tốt |
 
-```powershell
-python tools/eval_counting.py --truth video_thu/dem_tay.csv
-python tools/eval_demographics.py --dataset fairface --images D:/fairface --labels D:/fairface/fairface_label_val.csv --limit 2000
-```
+Web chậm thường do dự án Supabase đặt ở vùng xa: tạo dự án ở **Southeast Asia (Singapore)**. Thêm về CSDL: [docs/database/README.md](docs/database/README.md).
 
-Dùng `--presence` với CSV `video,second,true_count` để đo số người trong khung hình tại từng thời điểm. Hai công cụ xuất báo cáo `.md` và `.csv`. Khi đo lượt qua vạch, `eval_counting.py` còn xuất `_events.csv`. Cột `second` cho biết lúc nào cần tua đến trong clip, `direction` là hướng vào hoặc ra, còn `track_id` giúp đối chiếu người được theo dõi trong clip đó. [Quy trình đo và cấu hình AI](docs/AI_CAI_THIEN.md)
+## 10. Telegram và báo cáo tự động
+
+Quản trị viên nhập token bot và chọn loại tin cho từng người nhận trong trang **Người nhận cảnh báo**. Bot có `/menu` và các lệnh `/tinhhinh`, `/homnay`, `/bieudo`, `/dubao`, `/cocau`, `/tuan`, `/suco`, `/camera`, `/baocao [ngày] [đến ngày]`. Backend tự lập báo cáo ngày sau giờ đóng cửa và báo cáo tuần vào thứ Hai (tắt bằng `SMARTCAU_DISABLE_SCHEDULER=1`). Hướng dẫn từng trang web: [docs/GHI_CHU_GIAO_DIEN.md](docs/GHI_CHU_GIAO_DIEN.md).
+
+## 11. Lỗi thường gặp
+
+| Hiện tượng | Cách sửa |
+| --- | --- |
+| Camera báo `The function is not implemented` hoặc không mở cửa sổ | `python tools/sua_opencv.py` |
+| Camera báo không kết nối được máy chủ | Backend chưa chạy hoặc sai IP. Chạy `python tools/kiem_tra_mang.py http://IP_MAY_CHU:8000` |
+| `ModuleNotFoundError: No module named 'backend'` | Đang đứng sai thư mục. `cd` về thư mục gốc dự án rồi chạy lại |
+| `ModuleNotFoundError` khác | Chưa kích hoạt `.venv`. Chạy `.venv\Scripts\Activate.ps1` |
+| Backend báo `tenant/user not found` (Supabase) | Dự án Supabase bị tạm dừng hoặc chuỗi kết nối cũ: bật lại dự án, chép lại connection string vào `.env` |
+| Đăng nhập `admin / admin123` không được | CSDL đã có tài khoản. Xem mục 4 |
+| Chữ trên cửa sổ camera không có dấu | Đặt `$env:SMARTCAU_FONT = "C:\Windows\Fonts\arial.ttf"` trước khi chạy camera |
+| Thấy vạch nhưng không có tuổi/giới tính | `xem_dem_video.py` không nhận diện. Dùng `camera_bridge.py --source <video>` |
 
 ## Cấu trúc mã nguồn
 
-| Thư mục | Vai trò |
+| Thư mục | Nội dung |
 | --- | --- |
-| [`ai_engine/`](ai_engine/) | Xử lý video, theo dõi người, đếm qua vạch, tính cảnh báo và ước lượng cơ cấu khách. |
-| [`backend/`](backend/) | API FastAPI, dữ liệu qua SQLAlchemy, nghiệp vụ, bot Telegram, lịch báo cáo và [bảng LED](backend/led_display/). |
-| [`frontend/`](frontend/) | Web Streamlit theo vai trò cho người trực, quản lý và quản trị viên. |
-| [`tools/`](tools/) và [`tests/`](tests/) | Công cụ demo, kiểm tra mạng, đánh giá AI, chuyển dữ liệu và bộ kiểm thử tự động. |
-| [`sample_data/`](sample_data/), [`media/`](media/) và [`docs/`](docs/) | Dữ liệu demo, video mascot và phông nền, tài liệu thiết kế và triển khai. |
+| `ai_engine/` | Camera, theo dõi người, đếm qua vạch, tính cảnh báo, nhận diện khách |
+| `backend/` | API FastAPI (`routers/`), mô hình dữ liệu, bot Telegram, báo cáo, bảng LED (`led_display/`) |
+| `frontend/` | Web Streamlit (`app.py`, `views/`) |
+| `tools/` | Công cụ demo, kiểm tra máy/mạng, đo AI, chuyển dữ liệu |
+| `tests/` | Kiểm thử tự động (pytest) |
+| `sample_data/`, `video/` | Vạch mẫu, CSV đếm tay, kết quả đo, video thử |
+| `media/`, `docs/` | Mascot và phông nền LED, tài liệu thiết kế |
 
-Tra cứu thêm trong [tổng quan mã nguồn](docs/TONG_QUAN_MA_NGUON.md), [hợp đồng API](docs/API_CONTRACT.md) và [phân công 7 module](docs/PHAN_CONG.md).
+Tài liệu thêm: [tổng quan mã nguồn](docs/TONG_QUAN_MA_NGUON.md), [hợp đồng API](docs/API_CONTRACT.md), [phân công module](docs/PHAN_CONG.md).
